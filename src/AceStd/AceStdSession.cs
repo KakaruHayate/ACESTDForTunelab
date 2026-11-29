@@ -150,8 +150,12 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         return entry == null ? 0.0 : entry.ConsFrames / (double)VoiceBank.SampleRate;
     }
 
-    // 仅数据线程调用。分块 = 每个音符一块（块尾 = 音符末 + 100ms release，或下一个音符起点），
-    // 这样状态条/波形长度贴合音符本身，空隙处不画状态，空 part 不产生任何块。
+    // 仅数据线程调用。分块 = 相邻音符合并成的 block（像 MUTA 的 block plan）：
+    //   · 块内相邻 notes 的 release 尾巴与下一 note 的辅音提前量在同一个 audio buffer 里相加，宿主看不到重叠段；
+    //   · 块之间按间隙切分，保证 audio segment 不重叠（间隙 > GroupGapSeconds 时天然分开）。
+    // 这样既保留逐 note 的 preutterance，又不会在钢琴卷帘里出现互相覆盖的蓝色块。
+    const double GroupGapSeconds = 0.35;
+
     void Resegment()
     {
         mNeedResegment = false;
@@ -161,21 +165,35 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         var notes = new List<IVoiceSynthesisNote>();
         foreach (var n in mContext.Notes) notes.Add(n);
         notes.Sort((a, b) => a.StartTime.Value.CompareTo(b.StartTime.Value));
-
-        for (int i = 0; i < notes.Count; i++)
+        if (notes.Count == 0)
         {
-            double noteStart = notes[i].StartTime.Value;
-            double pre = PreutteranceOf(notes[i]);
-            double start = Math.Max(0.0, noteStart - pre);
-            double end = Math.Max(notes[i].EndTime.Value + AceRenderer.Release, start + 0.01);
-            if (i + 1 < notes.Count)
+            RefreshSnapshots();
+            return;
+        }
+
+        int index = 0;
+        while (index < notes.Count)
+        {
+            int first = index;
+            int last = index;
+            while (last + 1 < notes.Count)
             {
-                double nextStart = notes[i + 1].StartTime.Value;
-                if (nextStart > start + 1e-6)
-                    end = Math.Min(end, nextStart);   // 非重叠分块：release 尾巴交给下一块
+                double gap = notes[last + 1].StartTime.Value - notes[last].EndTime.Value;
+                if (gap > GroupGapSeconds) break;
+                last++;
+            }
+
+            double start = Math.Max(0.0, notes[first].StartTime.Value - PreutteranceOf(notes[first]));
+            double end = notes[last].EndTime.Value + AceRenderer.Release;
+            if (last + 1 < notes.Count)
+            {
+                double nextStart = Math.Max(0.0,
+                    notes[last + 1].StartTime.Value - PreutteranceOf(notes[last + 1]));
+                if (nextStart < end) end = nextStart;   // 安全阀：绝不产生重叠段
             }
             if (end <= start) end = start + 0.01;
             mPieces.Add(new Piece { Start = start, End = end, Dirty = true });
+            index = last + 1;
         }
         RefreshSnapshots();
     }

@@ -11,6 +11,8 @@
   完整 TIFA TextGrid 标注保留（texts / words / phones），未覆盖。
 - 整句 TIFA 验证（`ni hao shi jie`，带间隔）：TIFA 标出的元音起点 = note 头（0/+10/0/0 ms）。
   HiFi 模式同样使用卡拍点，零声母不受影响。
+- **不重叠分块（MUTA 式 block plan）**：相邻音符合并成 block，块内混合 release/辅音，块间不留重叠 audio segment；
+  修复逐 note 分块导致的钢琴卷帘蓝块重叠。
 - 版本升到 0.4.0；Windows TLX 为本地实测包。
 
 ## 0.3.0 — 2026-11-29
