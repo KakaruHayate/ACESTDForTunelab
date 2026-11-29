@@ -44,7 +44,7 @@ Apache-2.0, https://github.com/biezhi/TinyPinyin (data extracted offline).
 
 ## Runtime / libraries
 
-- **ONG Runtime** (`Microsoft.ML.OnnxRuntime`, `Microsoft.ML.OnnxRuntime.DirectML`,
+- **ONNX Runtime** (`Microsoft.ML.OnnxRuntime`, `Microsoft.ML.OnnxRuntime.DirectML`,
   `Microsoft.ML.OnnxRuntime.EP.WebGpu`) — MIT, https://github.com/microsoft/onnxruntime
 - **NAudio** (Windows MediaFoundation decoding) — MIT, https://github.com/naudio/NAudio
 - **SharpJaad / SharpJaad.AAC 0.2.0** (pure C# MP4/AAC decoding on Linux/macOS) — see the license in
