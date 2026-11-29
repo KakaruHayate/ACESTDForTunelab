@@ -47,7 +47,8 @@ Apache-2.0, https://github.com/biezhi/TinyPinyin (data extracted offline).
 - **ONG Runtime** (`Microsoft.ML.OnnxRuntime`, `Microsoft.ML.OnnxRuntime.DirectML`,
   `Microsoft.ML.OnnxRuntime.EP.WebGpu`) — MIT, https://github.com/microsoft/onnxruntime
 - **NAudio** (Windows MediaFoundation decoding) — MIT, https://github.com/naudio/NAudio
-- **SharpJaad / SharpJaad.AAC** (pure C# MP4/AAC decoding on Linux/macOS) — see the license in
-  the NuGet packages (`SharpJaad`, `SharpJaad.AAC` 0.1.1).
+- **SharpJaad / SharpJaad.AAC 0.2.0** (pure C# MP4/AAC decoding on Linux/macOS) — see the license in
+  the NuGet packages. 0.2.0 is required: 0.1.1 has a no-op TNS implementation and decodes the ACE
+  banks with large errors; 0.2.0 matches ffmpeg within 1 LSB.
 - **FftFlat** (FFT) — see the license in its NuGet package.
 - **DirectML.dll** — Microsoft, see the Microsoft.AI.DirectML package license.

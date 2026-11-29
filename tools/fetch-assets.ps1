@@ -21,8 +21,8 @@ Invoke-WebRequest -Uri $Url -OutFile $zip -UseBasicParsing
 Expand-Archive -LiteralPath $zip -DestinationPath $Destination -Force
 Remove-Item -LiteralPath $zip -Force
 
-foreach ($required in @("banks\catalog.json", "g2p\pinyin_table.txt", "models\vocoder\vocoder.yaml",
-                        "models\hnsep\hnsep.yaml")) {
+foreach ($required in @("banks/catalog.json", "g2p/pinyin_table.txt", "models/vocoder/vocoder.yaml",
+                        "models/hnsep/hnsep.yaml")) {
     if (-not (Test-Path (Join-Path $Destination $required))) {
         throw "assets zip is missing $required"
     }

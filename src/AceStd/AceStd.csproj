@@ -58,8 +58,8 @@
 
   <ItemGroup>
     <PackageReference Include="FftFlat" Version="1.0.1" />
-    <PackageReference Include="SharpJaad" Version="0.1.1" />
-    <PackageReference Include="SharpJaad.AAC" Version="0.1.1" />
+    <PackageReference Include="SharpJaad" Version="0.2.0" />
+    <PackageReference Include="SharpJaad.AAC" Version="0.2.0" />
   </ItemGroup>
 
   <!-- Windows: NAudio MediaFoundation（保持 v0.2.0 原版解码逐位一致）+ DirectML EP（OpenUtau 锁定 1.23）。 -->

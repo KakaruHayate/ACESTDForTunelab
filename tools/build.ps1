@@ -47,7 +47,7 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
 # Keep this platform's and flatten them next to the managed assembly (the ALC loads from there).
 $stagedRuntimes = Join-Path $package "runtimes"
 if (Test-Path $stagedRuntimes) {
-    $native = Join-Path $stagedRuntimes "$Rid\native"
+    $native = Join-Path (Join-Path $stagedRuntimes $Rid) "native"
     if (-not (Test-Path $native)) {
         $native = Get-ChildItem $stagedRuntimes -Recurse -Directory -Filter "native" |
             Select-Object -First 1 -ExpandProperty FullName
@@ -94,8 +94,8 @@ $manifest.extensions[0].platforms = @($Rid)
 $json = $manifest | ConvertTo-Json -Depth 12
 [System.IO.File]::WriteAllText($manifestPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 
-$required = @("manifest.json", "AceStd.dll", "banks\catalog.json", "g2p\pinyin_table.txt",
-              "models\vocoder\vocoder.yaml", "models\hnsep\hnsep.yaml")
+$required = @("manifest.json", "AceStd.dll", "banks/catalog.json", "g2p/pinyin_table.txt",
+              "models/vocoder/vocoder.yaml", "models/hnsep/hnsep.yaml")
 foreach ($rel in $required) {
     if (-not (Test-Path (Join-Path $package $rel))) { throw "package is missing $rel" }
 }
