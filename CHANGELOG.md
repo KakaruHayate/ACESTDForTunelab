@@ -13,6 +13,9 @@
   HiFi 模式同样使用卡拍点，零声母不受影响。
 - **不重叠分块（MUTA 式 block plan）**：相邻音符合并成 block，块内混合 release/辅音，块间不留重叠 audio segment；
   修复逐 note 分块导致的钢琴卷帘蓝块重叠。
+- **支持宿主音素钉死（pinned phonemes）**：回显 `LeadingPhonemes / BodyPhonemes / BodyOffset`，
+  并按钉死的 leading 总长与结合线重新映射样本辅音段（可拉伸/压缩）；调节辅音时长现在会同时改变
+  音素显示与音频。未钉死时保持 TIFA 逐样本卡拍。
 - 版本升到 0.4.0；Windows TLX 为本地实测包。
 
 ## 0.3.0 — 2026-11-29

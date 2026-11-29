@@ -73,6 +73,9 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
                 n => n.EndTime.Modified,
                 n => n.Pitch.Modified,
                 n => n.Lyric.Modified,
+                n => n.LeadingPhonemes.Modified,
+                n => n.BodyPhonemes.Modified,
+                n => n.BodyOffset.Modified,
                 n => n.Properties.Modified)
             .Subscribe(_ => MarkAllDirty());
         mContext.Notes.ItemAdded.Subscribe(_ => MarkAllDirty());
@@ -143,11 +146,22 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         return null;
     }
 
-    double PreutteranceOf(IVoiceSynthesisNote note)
+    // 块/音符音频起点：pinned 用宿主钉死的 leading 总和与 BodyOffset；未 pinned 用 TIFA c。
+    double NoteAudioStart(IVoiceSynthesisNote note)
     {
         string? syl = mG2P.ResolveSyllable(note.Lyric.Value, mBank.KnownSyllables);
         var entry = syl == null ? null : mBank.PickNearest(syl, note.Pitch.Value);
-        return entry == null ? 0.0 : entry.ConsFrames / (double)VoiceBank.SampleRate;
+        double lead = entry == null ? 0.0 : entry.ConsFrames / (double)VoiceBank.SampleRate;
+        double junction = note.StartTime.Value;
+        var pinnedLeading = note.LeadingPhonemes.Value;
+        var pinnedBody = note.BodyPhonemes.Value;
+        if (pinnedLeading.Count > 0 || pinnedBody.Count > 0)
+        {
+            lead = 0.0;
+            foreach (var ph in pinnedLeading) lead += Math.Max(0.0, ph.Duration);
+            junction = note.StartTime.Value + note.BodyOffset.Value;
+        }
+        return Math.Max(0.0, junction - lead);
     }
 
     // 仅数据线程调用。分块 = 相邻音符合并成的 block（像 MUTA 的 block plan）：
@@ -183,12 +197,11 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
                 last++;
             }
 
-            double start = Math.Max(0.0, notes[first].StartTime.Value - PreutteranceOf(notes[first]));
+            double start = NoteAudioStart(notes[first]);
             double end = notes[last].EndTime.Value + AceRenderer.Release;
             if (last + 1 < notes.Count)
             {
-                double nextStart = Math.Max(0.0,
-                    notes[last + 1].StartTime.Value - PreutteranceOf(notes[last + 1]));
+                double nextStart = NoteAudioStart(notes[last + 1]);
                 if (nextStart < end) end = nextStart;   // 安全阀：绝不产生重叠段
             }
             if (end <= start) end = start + 0.01;

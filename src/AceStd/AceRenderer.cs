@@ -40,6 +40,10 @@ internal static class AceRenderer
         public string Syllable = "";
         public bool IsContinuation;
         public BankEntry? Entry;
+        public bool Pinned;
+        public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedLeading = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
+        public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedBody = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
+        public double PinnedBodyOffset;
     }
 
     public static Result Render(VoiceBank bank, G2P g2p, PinyinPhones phones, VoiceSynthesisSnapshot snapshot, double chunkStart, double chunkEnd,
@@ -56,7 +60,14 @@ internal static class AceRenderer
         for (int i = 0; i < notes.Count; i++)
         {
             var n = notes[i];
-            plans.Add(new NotePlan { Id = n.Id, Start = n.StartTime, End = n.EndTime, Pitch = n.Pitch });
+            plans.Add(new NotePlan
+            {
+                Id = n.Id, Start = n.StartTime, End = n.EndTime, Pitch = n.Pitch,
+                Pinned = n.LeadingPhonemes.Count > 0 || n.BodyPhonemes.Count > 0,
+                PinnedLeading = n.LeadingPhonemes,
+                PinnedBody = n.BodyPhonemes,
+                PinnedBodyOffset = n.BodyOffset,
+            });
         }
         // 音素产物按分块归属：只上报“起点落在本块”的音符（一个 note 只属于一个块），
         // 否则每个块都带上全 part 的音素，宿主合并时 key 重复会抛异常。
@@ -158,6 +169,23 @@ internal static class AceRenderer
     static SynthesizedSyllable BuildSyllable(PinyinPhones phones, NotePlan plan)
     {
         double dur = Math.Max(0.0, plan.End - plan.Start);
+        if (plan.Pinned)
+        {
+            var pinnedLeading = new List<SynthesizedPhoneme>();
+            foreach (var p in plan.PinnedLeading)
+                pinnedLeading.Add(new SynthesizedPhoneme
+                {
+                    Symbol = p.Symbol, Duration = Math.Max(0.0, p.Duration), StretchWeight = p.StretchWeight,
+                });
+            var pinnedBody = new List<SynthesizedPhoneme>();
+            foreach (var p in plan.PinnedBody)
+                pinnedBody.Add(new SynthesizedPhoneme
+                {
+                    Symbol = p.Symbol, Duration = Math.Max(0.0, p.Duration), StretchWeight = p.StretchWeight,
+                });
+            if (pinnedLeading.Count > 0 || pinnedBody.Count > 0)
+                return new SynthesizedSyllable(pinnedLeading, pinnedBody, plan.PinnedBodyOffset);
+        }
         if (plan.Entry == null)
             return new SynthesizedSyllable(Array.Empty<SynthesizedPhoneme>(),
                 new[] { new SynthesizedPhoneme { Symbol = plan.Syllable, Duration = dur, StretchWeight = 1.0 } },
@@ -179,6 +207,16 @@ internal static class AceRenderer
         return new SynthesizedSyllable(leading, body, 0.0);
     }
 
+    // 把输出时间（标称音高）映射到源样本时间：pinned 的辅音总长 leadSec 与样本自带辅音 consSec
+    // 不一致时，只对辅音段做时间伸缩；元音从 junction 起保持原速。
+    static double SourceSecFromVirtual(double virtualSec, double consSec, double leadSec)
+    {
+        if (virtualSec <= 0) return 0.0;
+        if (leadSec <= 1e-9) return consSec + virtualSec;   // 没有引导：跳过样本辅音，从元音开始
+        if (virtualSec < leadSec) return virtualSec / leadSec * consSec;
+        return consSec + (virtualSec - leadSec);
+    }
+
     static void RenderNote(VoiceBank bank, VoiceSynthesisSnapshot snapshot, NotePlan plan,
         float[] buf, double chunkStart, int outLen, CancellationToken ct)
     {
@@ -186,8 +224,17 @@ internal static class AceRenderer
         var pcm = bank.GetPcm(entry);
         int loopA = Math.Clamp(entry.LoopA, 0, pcm.Length - 1);
         int loopB = Math.Clamp(entry.LoopB, loopA + 1, pcm.Length);
-        double preSec = entry.ConsFrames / (double)SampleRate;
-        double audioStart = Math.Max(plan.Start - preSec, chunkStart);
+        double consSec = entry.ConsFrames / (double)SampleRate;
+        double leadSec = consSec;
+        double junction = plan.Start;
+        if (plan.Pinned)
+        {
+            leadSec = 0.0;
+            foreach (var p in plan.PinnedLeading) leadSec += Math.Max(0.0, p.Duration);
+            junction = plan.Start + plan.PinnedBodyOffset;
+        }
+        double audioStart = Math.Max(junction - leadSec, chunkStart);
+        leadSec = Math.Max(0.0, junction - audioStart);   // 被块起点裁剪时按实际可用的辅音时长拉伸
         double noteEndRel = Math.Max(0.020, plan.End - audioStart);
 
         // 音高曲线：音频起点（含辅音提前量）到 release 尾巴
@@ -210,12 +257,19 @@ internal static class AceRenderer
         int last = (int)Math.Min(noteSamples, outLen - baseIndex);
         if (last <= first) return;
 
-        double cursor = 0.0;
+        double virtualSec = 0.0;   // 标称音高下的源时间
         double ratio = 1.0;
         int ctrlIdx = 0;
         for (int i = 0; i < last; i++)
         {
             double t = (double)i / SampleRate;
+            double sourceSec = SourceSecFromVirtual(virtualSec, consSec, leadSec);
+            double cursor = sourceSec * SampleRate;
+            if (cursor >= loopB)
+            {
+                double len = loopB - loopA;
+                cursor = loopA + (cursor - loopB) % len;
+            }
             // 控制率 → 样本率线性插值（只在需要时推进 ctrlIdx）
             double cpos = t * ControlRate;
             int ci = (int)cpos;
@@ -240,12 +294,7 @@ internal static class AceRenderer
                 }
             }
 
-            cursor += ratio;
-            if (cursor >= loopB)
-            {
-                double len = loopB - loopA;
-                cursor = loopA + (cursor - loopB) % len;
-            }
+            virtualSec += ratio / SampleRate;
             if ((i & 4095) == 0) ct.ThrowIfCancellationRequested();
         }
     }
