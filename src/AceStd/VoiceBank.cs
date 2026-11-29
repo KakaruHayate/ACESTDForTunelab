@@ -17,6 +17,8 @@ internal sealed class BankEntry
     public int LoopA;
     public int LoopB;
     public int Frames;
+    /// <summary>TIFA 逐样本估计的辅音提前帧数（44.1k）；0 = 零声母/原版卡拍。</summary>
+    public int ConsFrames;
     public string File = "";
 }
 
@@ -49,6 +51,7 @@ internal sealed class VoiceBank
         public int a { get; set; }
         public int b { get; set; }
         public int n { get; set; }
+        public int c { get; set; }
         public string? f { get; set; }
     }
     sealed class CatalogDto
@@ -95,7 +98,7 @@ internal sealed class VoiceBank
         foreach (var e in dto.entries ?? new List<IndexEntryDto>())
         {
             if (string.IsNullOrEmpty(e.s) || string.IsNullOrEmpty(e.f)) continue;
-            var entry = new BankEntry { Syl = e.s!, Midi = e.m, LoopA = e.a, LoopB = e.b, Frames = e.n, File = e.f! };
+            var entry = new BankEntry { Syl = e.s!, Midi = e.m, LoopA = e.a, LoopB = e.b, Frames = e.n, ConsFrames = e.c, File = e.f! };
             if (!bank.BySyllable.TryGetValue(entry.Syl, out var list))
                 bank.BySyllable[entry.Syl] = list = new List<BankEntry>();
             list.Add(entry);

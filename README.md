@@ -4,8 +4,12 @@ ACE_std is a TuneLab voice engine built from the local "std" sample-singing engi
 and ACE 虚拟歌姬. It ships two singer banks — **小夜 (utai)** and **小艾 (kula)** — and two synthesis modes.
 
 - **Original (default)**: sample-by-sample reproduction of the ACE std engine (nearest recorded pitch,
-  sample loop, linear resampling, linear ADSR, original overlap/limiter). No extra parameters; the
-  output matches ACE_std v0.2.0.
+  sample loop, linear resampling, linear ADSR, original overlap/limiter). No extra sound parameters.
+- **TIFA beat alignment (fixed)**: every non-zero-initial sample was force-aligned with openvpi/TIFA;
+  the consonant→vowel boundary is stored per sample (`c` frames in `index.json`) and used as a
+  preutterance, while the syllable is reported as Leading (initial) / Body (final) phonemes so the
+  vowel lands on the note head. There is no consonant-on-beat switch (that was an ACE app interaction
+  artifact). Full TIFA annotations (texts/words/phones) are kept under `analysis/tifa_ace/`.
 - **HiFiSampler**: ACE samples are analysed into log-mel and re-voiced by a bundled PC-NSF-HiFiGAN
   vocoder at the TuneLab pitch curve (C# port of OpenUtau's built-in hifisampler). Adds part controls
   **Peak compensation (P)**, **Accent (A)** and automation tracks **Breathiness / Voicing / Tension /
@@ -28,7 +32,7 @@ and the runtime assets (voice banks, g2p data, models — not in git):
 ```
 assets/
   banks/{utai,kula}/...      # m4a + index.json + catalog.json
-  g2p/{pinyin_table.txt,pinyin_codes.bin}
+  g2p/{pinyin_table.txt,pinyin_codes.bin,pinyin_phones.txt}   # pinyin_phones.txt: TIFA phone split
   models/vocoder/...         # openvpi PC-NSF-HiFiGAN .onnx + vocoder.yaml + notices
   models/hnsep/...           # hnsep_240512 .onnx + hnsep.yaml + LICENSE
 ```

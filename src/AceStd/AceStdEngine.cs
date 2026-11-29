@@ -14,6 +14,7 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine
     readonly Dictionary<string, VoiceBank> mBanks = new(StringComparer.Ordinal);
     readonly OrderedMap<string, VoiceSourceInfo> mInfos = new();
     G2P? mG2P;
+    PinyinPhones? mPhones;
 
     static readonly ObjectConfig sEmptyObject = ObjectConfig.Create(new OrderedMap<PropertyKey, IControllerConfig>());
     static readonly Map<int, ObjectConfig> sEmptyPhonemeConfigs = new();
@@ -25,6 +26,7 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine
         var packageDir = Path.GetDirectoryName(typeof(AceStdEngine).Assembly.Location)
                          ?? throw new InvalidOperationException("无法定位插件包目录");
         mG2P = G2P.Load(packageDir);
+        mPhones = PinyinPhones.Load(packageDir);
         var banks = VoiceBank.LoadCatalog(packageDir);
         mBanks.Clear();
         mInfos.Clear();
@@ -44,11 +46,13 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine
         mBanks.Clear();
         mInfos.Clear();
         mG2P = null;
+        mPhones = null;
     }
 
     public IVoiceSynthesisSession CreateSession(IVoiceSynthesisContext context)
         => new AceStdSession(context, mBanks,
-            mG2P ?? throw new InvalidOperationException("G2P 未加载（Init 失败？）"));
+            mG2P ?? throw new InvalidOperationException("G2P 未加载（Init 失败？）"),
+            mPhones ?? throw new InvalidOperationException("Pinyin phones 未加载（Init 失败？）"));
 
     public IReadOnlyOrderedMap<PropertyKey, AutomationConfig> GetAutomationConfigs(IVoiceSynthesisPartPropertyContext context)
         => Declarations.AutomationsFor(Declarations.IsHifi(context));

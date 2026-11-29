@@ -38,7 +38,7 @@ internal static class HifiRenderer
     static readonly LinkedList<string> sF0Lru = new();
     const int SourceCacheLimit = 16;
 
-    public static AceRenderer.Result Render(VoiceBank bank, G2P g2p, VoiceSynthesisSnapshot snapshot,
+    public static AceRenderer.Result Render(VoiceBank bank, G2P g2p, PinyinPhones phones, VoiceSynthesisSnapshot snapshot,
         double chunkStart, double chunkEnd, IProgress<double>? progress, CancellationToken ct)
     {
         int outLen = (int)Math.Round((chunkEnd - chunkStart) * SampleRate);
@@ -91,13 +91,7 @@ internal static class HifiRenderer
                 continue;
             }
             if (StartsInChunk(plan.Start))
-            {
-                double dur = Math.Max(0.0, plan.End - plan.Start);
-                phonemes.Add(plan.Id, new SynthesizedSyllable(
-                    Array.Empty<SynthesizedPhoneme>(),
-                    new[] { new SynthesizedPhoneme { Symbol = syl, Duration = dur, StretchWeight = 1.0 } },
-                    0.0));
-            }
+                phonemes.Add(plan.Id, BuildSyllable(phones, plan));
         }
 
         var tasks = new List<NotePlan>();
@@ -133,15 +127,41 @@ internal static class HifiRenderer
         };
     }
 
-    static void RenderNote(VoiceBank bank, VoiceSynthesisSnapshot snapshot, NotePlan plan, float[] buf,
-        double chunkStart, int outLen, double peakComp, double accent, CancellationToken ct)
+    static SynthesizedSyllable BuildSyllable(PinyinPhones phones, NotePlan plan)
+    {
+        double dur = Math.Max(0.0, plan.End - plan.Start);
+        if (plan.Entry == null)
+            return new SynthesizedSyllable(Array.Empty<SynthesizedPhoneme>(),
+                new[] { new SynthesizedPhoneme { Symbol = plan.Syllable, Duration = dur, StretchWeight = 1.0 } },
+                0.0);
+        var symbols = phones.Get(plan.Syllable);
+        double preSec = Math.Max(0.0, plan.Entry.ConsFrames / (double)SampleRate);
+        if (symbols.Count < 2 || preSec <= 0.0)
+            return new SynthesizedSyllable(Array.Empty<SynthesizedPhoneme>(),
+                new[] { new SynthesizedPhoneme { Symbol = plan.Syllable, Duration = dur, StretchWeight = 1.0 } },
+                0.0);
+        var leading = new List<SynthesizedPhoneme>();
+        double each = preSec / (symbols.Count - 1);
+        for (int i = 0; i < symbols.Count - 1; i++)
+            leading.Add(new SynthesizedPhoneme { Symbol = symbols[i], Duration = each, StretchWeight = 1.0 });
+        var body = new[]
+        {
+            new SynthesizedPhoneme { Symbol = symbols[symbols.Count - 1], Duration = dur, StretchWeight = 1.0 }
+        };
+        return new SynthesizedSyllable(leading, body, 0.0);
+    }
+
+    static void RenderNote(VoiceBank bank, VoiceSynthesisSnapshot snapshot, NotePlan plan,
+        float[] buf, double chunkStart, int outLen, double peakComp, double accent, CancellationToken ct)
     {
         var entry = plan.Entry!;
         var pcm = bank.GetPcm(entry);
         if (pcm.Length == 0) return;
 
-        double noteDur = Math.Max(0.020, plan.End - plan.Start);
-        double totalDur = noteDur + AceRenderer.Release;
+        double preSec = entry.ConsFrames / (double)SampleRate;
+        double audioStart = Math.Max(plan.Start - preSec, chunkStart);
+        double noteEndRel = Math.Max(0.020, plan.End - audioStart);
+        double totalDur = noteEndRel + AceRenderer.Release;
         int noteSamples = (int)Math.Round(totalDur * SampleRate);
         if (noteSamples <= 0) return;
 
@@ -165,7 +185,7 @@ internal static class HifiRenderer
         {
             double t = (k - fill) * hopSec;
             local[k] = t;
-            global[k] = plan.Start + Math.Clamp(t, 0, totalDur);
+            global[k] = audioStart + Math.Clamp(t, 0, totalDur);
         }
 
         // 音高：先按输出帧求值（本音高曲线），fill 区钳在音符边缘
@@ -266,7 +286,7 @@ internal static class HifiRenderer
         if (growl.Any(v => Math.Abs(v) > 1e-9))
         {
             var sampleTimes = new double[noteSamples];
-            for (int i = 0; i < noteSamples; i++) sampleTimes[i] = plan.Start + i / (double)SampleRate;
+            for (int i = 0; i < noteSamples; i++) sampleTimes[i] = audioStart + i / (double)SampleRate;
             var g = EvalCurve(snapshot, Declarations.KeyGrowl, sampleTimes, 0);
             seg = HifiGrowl.Apply(seg, SampleRate, 80.0, i => g[i] / 100.0);
         }
@@ -278,7 +298,7 @@ internal static class HifiRenderer
             for (int k = 1; k < padded; k++)
                 d[k] = (pitch[k] - pitch[k - 1]) / hopSec;
             var sampleTimes = new double[noteSamples];
-            for (int i = 0; i < noteSamples; i++) sampleTimes[i] = plan.Start + i / (double)SampleRate;
+            for (int i = 0; i < noteSamples; i++) sampleTimes[i] = audioStart + i / (double)SampleRate;
             var dSamples = HifiInterp.Linear(sampleTimes, global, d);
             for (int i = 0; i < seg.Length; i++)
                 seg[i] = (float)(seg[i] * Math.Pow(5, 1e-4 * Math.Clamp(accent, -100, 100) * dSamples[i]));
@@ -301,11 +321,11 @@ internal static class HifiRenderer
             for (int i = 0; i < seg.Length; i++) seg[i] = (float)(seg[i] / newMax);
 
         // 原版收尾：线性 ADSR + 重叠相加（buffer 由调用方统一软限幅）
-        long baseIndex = (long)Math.Round((plan.Start - chunkStart) * SampleRate);
+        long baseIndex = (long)Math.Round((audioStart - chunkStart) * SampleRate);
         for (int i = 0; i < seg.Length; i++)
         {
             double t = i / (double)SampleRate;
-            double env = AceRenderer.Envelope(t, noteDur);
+            double env = AceRenderer.Envelope(t, noteEndRel);
             if (env <= 0) continue;
             long bi = baseIndex + i;
             if (bi >= 0 && bi < outLen) buf[bi] += (float)(seg[i] * env);

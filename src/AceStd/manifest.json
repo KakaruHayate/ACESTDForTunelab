@@ -1,9 +1,9 @@
 {
   "id": "com.acemobile.acestd.tunelab",
   "name": "ACE_std",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "KakaruHayate",
-  "description": "ACE Studio 移动版 / ACE 虚拟歌姬内置本地采样音源的 TuneLab 语音引擎：内置 小夜(utai) 与 小艾(kula)；默认原版模式复刻 ACE std，HiFi 模式使用 hifisampler + PC-NSF-HiFiGAN + HN-SEP。",
+  "description": "ACE Studio 移动版 / ACE 虚拟歌姬内置本地采样音源的 TuneLab 语音引擎：内置 小夜(utai) 与 小艾(kula)；逐样本 TIFA 元音卡拍（固定，不提供辅音卡拍切换）；原版模式复刻 ACE std，HiFi 模式使用 hifisampler + PC-NSF-HiFiGAN + HN-SEP。",
   "sdk-version": "1.1",
   "extensions": [
     {
@@ -18,7 +18,11 @@
       },
       "class": "AceStd.AceStdEngine",
       "assembly": "AceStd.dll",
-      "platforms": [ "win-x64", "linux-x64", "osx-arm64" ]
+      "platforms": [
+        "win-x64",
+        "linux-x64",
+        "osx-arm64"
+      ]
     }
   ]
 }

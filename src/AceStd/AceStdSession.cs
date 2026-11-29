@@ -36,6 +36,7 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
     readonly IVoiceSynthesisContext mContext;
     readonly VoiceBank mBank;
     readonly G2P mG2P;
+    readonly PinyinPhones mPhones;
     readonly List<Piece> mPieces = new();
     bool mNeedResegment = true;
     bool mDisposed;
@@ -50,13 +51,14 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
     readonly ActionEvent mPitchChanged = new();
     readonly ActionEvent mStatusChanged = new();
 
-    public AceStdSession(IVoiceSynthesisContext context, IReadOnlyDictionary<string, VoiceBank> banks, G2P g2p)
+    public AceStdSession(IVoiceSynthesisContext context, IReadOnlyDictionary<string, VoiceBank> banks, G2P g2p, PinyinPhones phones)
     {
         mContext = context;
         if (!banks.TryGetValue(context.VoiceId, out var bank))
             throw new InvalidOperationException($"未知声源 \"{context.VoiceId}\"（ACE_std 内置 utai / kula）");
         mBank = bank;
         mG2P = g2p;
+        mPhones = phones;
         Subscribe();
         RefreshAutomationSubscriptions();
         mNeedResegment = true;
@@ -141,6 +143,13 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         return null;
     }
 
+    double PreutteranceOf(IVoiceSynthesisNote note)
+    {
+        string? syl = mG2P.ResolveSyllable(note.Lyric.Value, mBank.KnownSyllables);
+        var entry = syl == null ? null : mBank.PickNearest(syl, note.Pitch.Value);
+        return entry == null ? 0.0 : entry.ConsFrames / (double)VoiceBank.SampleRate;
+    }
+
     // 仅数据线程调用。分块 = 每个音符一块（块尾 = 音符末 + 100ms release，或下一个音符起点），
     // 这样状态条/波形长度贴合音符本身，空隙处不画状态，空 part 不产生任何块。
     void Resegment()
@@ -155,13 +164,15 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
 
         for (int i = 0; i < notes.Count; i++)
         {
-            double start = notes[i].StartTime.Value;
+            double noteStart = notes[i].StartTime.Value;
+            double pre = PreutteranceOf(notes[i]);
+            double start = Math.Max(0.0, noteStart - pre);
             double end = Math.Max(notes[i].EndTime.Value + AceRenderer.Release, start + 0.01);
             if (i + 1 < notes.Count)
             {
                 double nextStart = notes[i + 1].StartTime.Value;
                 if (nextStart > start + 1e-6)
-                    end = Math.Min(end, nextStart);   // 非重叠分块：块不越过下一个音符起点（release 尾巴交给下一块）
+                    end = Math.Min(end, nextStart);   // 非重叠分块：release 尾巴交给下一块
             }
             if (end <= start) end = start + 0.01;
             mPieces.Add(new Piece { Start = start, End = end, Dirty = true });
@@ -201,8 +212,8 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         {
             var result = await Task.Run(
                 () => hifi
-                    ? HifiRenderer.Render(mBank, mG2P, snapshot, piece.Start, piece.End, report, cancellation)
-                    : AceRenderer.Render(mBank, mG2P, snapshot, piece.Start, piece.End, report, cancellation),
+                    ? HifiRenderer.Render(mBank, mG2P, mPhones, snapshot, piece.Start, piece.End, report, cancellation)
+                    : AceRenderer.Render(mBank, mG2P, mPhones, snapshot, piece.Start, piece.End, report, cancellation),
                 CancellationToken.None);
             if (!mDisposed && mPieces.Contains(piece))
             {

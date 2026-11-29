@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — 2026-11-29
+
+- **TIFA 卡拍点（元音卡拍，固定）**：对 5954 个非零声母采样（utai 3572 / kula 2382，跳过 196 个无辅音样本）
+  用 openvpi/TIFA + PFML 显式音素做逐样本强制对齐，并把辅音→元音分界点写进声库索引（`c` 帧）。
+  渲染时把音频整体提前 `c`，音素拆成 Leading（声母）/ Body（韵母），元音落在 note 头。
+- 这是对 0.3.0“辅音落在拍点”的修正：所谓辅音卡拍来自 APP 的交互方式，不是 ACE 引擎的语义，
+  因此 **不提供辅音卡拍切换**，所有模式固定元音卡拍。
+- 逐样本 TIFA 对齐：300 ms 前导静音 + 首 1 s 截断；9 个异常样本用同音节中位数补齐；
+  完整 TIFA TextGrid 标注保留（texts / words / phones），未覆盖。
+- 整句 TIFA 验证（`ni hao shi jie`，带间隔）：TIFA 标出的元音起点 = note 头（0/+10/0/0 ms）。
+  HiFi 模式同样使用卡拍点，零声母不受影响。
+- 版本升到 0.4.0；Windows TLX 为本地实测包。
+
 ## 0.3.0 — 2026-11-29
 
 - **HiFiSampler mode**: port of OpenUtau's built-in hifisampler (C#): log-mel re-synthesis through

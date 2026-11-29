@@ -42,7 +42,7 @@ internal static class AceRenderer
         public BankEntry? Entry;
     }
 
-    public static Result Render(VoiceBank bank, G2P g2p, VoiceSynthesisSnapshot snapshot, double chunkStart, double chunkEnd,
+    public static Result Render(VoiceBank bank, G2P g2p, PinyinPhones phones, VoiceSynthesisSnapshot snapshot, double chunkStart, double chunkEnd,
         IProgress<double>? progress, CancellationToken ct)
     {
         int outLen = (int)Math.Round((chunkEnd - chunkStart) * SampleRate);
@@ -99,13 +99,7 @@ internal static class AceRenderer
                 continue;
             }
             if (StartsInChunk(plan.Start))
-            {
-                double dur = Math.Max(0.0, plan.End - plan.Start);
-                phonemes.Add(plan.Id, new SynthesizedSyllable(
-                    Array.Empty<SynthesizedPhoneme>(),
-                    new[] { new SynthesizedPhoneme { Symbol = syl, Duration = dur, StretchWeight = 1.0 } },
-                    0.0));
-            }
+                phonemes.Add(plan.Id, BuildSyllable(phones, plan));
         }
 
         // ---- 2) 逐 note 渲染（只把落在本 chunk 的样本累加进 buf；cursor 从 note 头推进）----
@@ -161,17 +155,43 @@ internal static class AceRenderer
         return pts;
     }
 
-    static void RenderNote(VoiceBank bank, VoiceSynthesisSnapshot snapshot, NotePlan plan, float[] buf,
-        double chunkStart, int outLen, CancellationToken ct)
+    static SynthesizedSyllable BuildSyllable(PinyinPhones phones, NotePlan plan)
+    {
+        double dur = Math.Max(0.0, plan.End - plan.Start);
+        if (plan.Entry == null)
+            return new SynthesizedSyllable(Array.Empty<SynthesizedPhoneme>(),
+                new[] { new SynthesizedPhoneme { Symbol = plan.Syllable, Duration = dur, StretchWeight = 1.0 } },
+                0.0);
+        var symbols = phones.Get(plan.Syllable);
+        double preSec = Math.Max(0.0, plan.Entry.ConsFrames / (double)SampleRate);
+        if (symbols.Count < 2 || preSec <= 0.0)
+            return new SynthesizedSyllable(Array.Empty<SynthesizedPhoneme>(),
+                new[] { new SynthesizedPhoneme { Symbol = plan.Syllable, Duration = dur, StretchWeight = 1.0 } },
+                0.0);
+        var leading = new List<SynthesizedPhoneme>();
+        double each = preSec / (symbols.Count - 1);
+        for (int i = 0; i < symbols.Count - 1; i++)
+            leading.Add(new SynthesizedPhoneme { Symbol = symbols[i], Duration = each, StretchWeight = 1.0 });
+        var body = new[]
+        {
+            new SynthesizedPhoneme { Symbol = symbols[symbols.Count - 1], Duration = dur, StretchWeight = 1.0 }
+        };
+        return new SynthesizedSyllable(leading, body, 0.0);
+    }
+
+    static void RenderNote(VoiceBank bank, VoiceSynthesisSnapshot snapshot, NotePlan plan,
+        float[] buf, double chunkStart, int outLen, CancellationToken ct)
     {
         var entry = plan.Entry!;
         var pcm = bank.GetPcm(entry);
         int loopA = Math.Clamp(entry.LoopA, 0, pcm.Length - 1);
         int loopB = Math.Clamp(entry.LoopB, loopA + 1, pcm.Length);
-        double noteDur = Math.Max(0.020, plan.End - plan.Start);
+        double preSec = entry.ConsFrames / (double)SampleRate;
+        double audioStart = Math.Max(plan.Start - preSec, chunkStart);
+        double noteEndRel = Math.Max(0.020, plan.End - audioStart);
 
-        // 音高曲线：note 范围 + release 尾巴，控制率采样后逐样本线性插值
-        double t0 = plan.Start;
+        // 音高曲线：音频起点（含辅音提前量）到 release 尾巴
+        double t0 = audioStart;
         double t1 = plan.End + Release;
         int ctrl = Math.Max(2, (int)((t1 - t0) * ControlRate) + 1);
         var times = new double[ctrl];
@@ -184,8 +204,8 @@ internal static class AceRenderer
             times[c] = pv + dev[c];
         }
 
-        long baseIndex = (long)Math.Round((plan.Start - chunkStart) * SampleRate);
-        int noteSamples = (int)Math.Round((t1 - plan.Start) * SampleRate);
+        long baseIndex = (long)Math.Round((audioStart - chunkStart) * SampleRate);
+        int noteSamples = (int)Math.Round((t1 - audioStart) * SampleRate);
         int first = (int)Math.Max(0, -baseIndex);
         int last = (int)Math.Min(noteSamples, outLen - baseIndex);
         if (last <= first) return;
@@ -212,7 +232,7 @@ internal static class AceRenderer
             if (i >= first)
             {
                 double s = ReadLoop(pcm, cursor, loopA, loopB);
-                double env = Envelope(t, noteDur);
+                double env = Envelope(t, noteEndRel);
                 if (env > 0)
                 {
                     long bi = baseIndex + i;
