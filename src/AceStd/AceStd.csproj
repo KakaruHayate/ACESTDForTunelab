@@ -1,0 +1,89 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ACE_std: TuneLab voice 插件（小夜 utai / 小艾 kula）。
+       原版模式 = ACE std 采样拼接复刻（默认）；HiFi 模式 = hifisampler（OpenUtau C# 移植）+
+       openvpi PC-NSF-HiFiGAN 声码器 + HN-SEP。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>AceStd</AssemblyName>
+    <RootNamespace>AceStd</RootNamespace>
+    <!-- 插件是动态加载的：NuGet 私有依赖要随输出复制到包根（宿主 ALC 从包目录解析）。 -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)..\..\artifacts\package\</OutputPath>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Platforms>x64;AnyCPU</Platforms>
+    <PlatformTarget Condition="$([MSBuild]::IsOSPlatform('Windows'))">x64</PlatformTarget>
+    <PlatformTarget Condition="!$([MSBuild]::IsOSPlatform('Windows'))">AnyCPU</PlatformTarget>
+  </PropertyGroup>
+
+  <!-- 平台宏：Windows = MediaFoundation 解码 + DirectML；其余 = SharpJaad 解码 + WebGPU plugin EP。 -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <DefineConstants>$(DefineConstants);WINDOWS;ACESTD_DML</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <DefineConstants>$(DefineConstants);ACESTD_WEBGPU</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TuneLabDir)' == ''">
+    <TuneLabDir>$(TUNELAB_DIR)</TuneLabDir>
+  </PropertyGroup>
+
+  <Target Name="RequireTuneLabDir" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(TuneLabDir)' == ''">
+    <Error Text="未指定 TuneLabDir。传 -p:TuneLabDir=&quot;&lt;TuneLab 安装目录&gt;&quot; 或设环境变量 TUNELAB_DIR。" />
+  </Target>
+  <Target Name="RequireTuneLabDlls" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(TuneLabDir)' != '' and !Exists('$(TuneLabDir)\TuneLab.SDK.dll')">
+    <Error Text="TuneLabDir='$(TuneLabDir)' 下找不到 TuneLab.SDK.dll。" />
+  </Target>
+
+  <!-- SDK 契约：宿主提供，不复制、不打包。 -->
+  <ItemGroup Condition="'$(TuneLabDir)' != ''">
+    <Reference Include="TuneLab.Foundation">
+      <HintPath>$(TuneLabDir)\TuneLab.Foundation.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TuneLab.SDK">
+      <HintPath>$(TuneLabDir)\TuneLab.SDK.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FftFlat" Version="1.0.1" />
+    <PackageReference Include="SharpJaad" Version="0.1.1" />
+    <PackageReference Include="SharpJaad.AAC" Version="0.1.1" />
+  </ItemGroup>
+
+  <!-- Windows: NAudio MediaFoundation（保持 v0.2.0 原版解码逐位一致）+ DirectML EP（OpenUtau 锁定 1.23）。 -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" />
+  </ItemGroup>
+
+  <!-- Linux/macOS: ONNX Runtime + WebGPU plugin EP（OpenUtau macOS 同款版本与设定）。 -->
+  <ItemGroup Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.EP.WebGpu" Version="0.4.0" />
+  </ItemGroup>
+
+  <!-- 包内容：manifest 与 introduction 在包根；音源/模型/字典/许可随包。 -->
+  <ItemGroup>
+    <Content Include="manifest.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Introduction.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Introduction.zh-CN.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\g2p\**\*" Link="g2p\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\banks\**\*" Link="banks\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\models\vocoder\**\*" Link="models\vocoder\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\models\hnsep\**\*" Link="models\hnsep\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

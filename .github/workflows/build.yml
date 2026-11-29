@@ -1,0 +1,101 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  build:
+    name: pack ${{ matrix.rid }}
+    # Assets (voice banks + models) are large and not in git; without the URL the job is skipped.
+    if: vars.TUNELAB_SDK_URL != '' && vars.ACESTD_ASSETS_URL != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows: MediaFoundation + ONNX Runtime 1.23.0 DirectML.
+          - os: windows-latest
+            rid: win-x64
+          # Linux/macOS: SharpJaad + ONNX Runtime 1.31.0 + WebGPU plugin EP 0.4.0.
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-latest
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: TuneLab SDK
+        id: sdk
+        shell: pwsh
+        env:
+          TUNELAB_SDK_URL: ${{ vars.TUNELAB_SDK_URL }}
+        run: |
+          $dir = & ./tools/fetch-tunelab.ps1
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+
+      - name: runtime assets
+        shell: pwsh
+        env:
+          ACESTD_ASSETS_URL: ${{ vars.ACESTD_ASSETS_URL }}
+        run: ./tools/fetch-assets.ps1
+
+      - name: build package
+        shell: pwsh
+        run: ./tools/build.ps1 -TuneLabDir "${{ steps.sdk.outputs.dir }}" -Rid ${{ matrix.rid }}
+
+      - name: pack
+        shell: pwsh
+        run: ./tools/pack-tlx.ps1 -Rid ${{ matrix.rid }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tlx-${{ matrix.rid }}
+          path: artifacts/*.tlx
+          if-no-files-found: error
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: tlx-*
+          merge-multiple: true
+
+      - name: checksums
+        run: sha256sum dist/*.tlx > dist/SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tlx
+            dist/SHA256SUMS.txt
+          name: ACE_std ${{ github.ref_name }}
+          prerelease: false
+          body: |
+            ACE_std for TuneLab: 小夜 (utai) + 小艾 (kula), original ACE std reproduction (default)
+            and HiFiSampler (PC-NSF-HiFiGAN + HN-SEP).
+
+            - Windows x64: DirectML (ONNX Runtime 1.23.0).
+            - Linux x64 / macOS arm64: WebGPU plugin EP (ONNX Runtime 1.31.0 + EP.WebGpu 0.4.0);
+              Linux needs the system Vulkan loader (`libvulkan.so.1`).
+
+            The vocoder weights are CC BY-NC-SA 4.0 (see `models/vocoder/NOTICE.txt` inside the tlx);
+            HN-SEP is MIT. Voice data comes from the commercial ACE apps and is included for
+            interoperability/personal research only.

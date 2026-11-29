@@ -1,0 +1,10 @@
+# Build artifacts / local assets (not in git)
+assets/
+artifacts/
+tunelab/
+bin/
+obj/
+*.log
+*.tlx
+*.nupkg
+.vs/
