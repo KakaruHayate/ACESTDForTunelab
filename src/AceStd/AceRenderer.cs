@@ -31,6 +31,8 @@ internal static class AceRenderer
         public required IReadOnlyList<IReadOnlyList<Point>> Pitch;
     }
 
+    readonly record struct PitchSegment(double Start, double End, int Pitch);
+
     sealed class NotePlan
     {
         public required string Id;
@@ -44,6 +46,20 @@ internal static class AceRenderer
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedLeading = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedBody = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public double PinnedBodyOffset;
+        public double FadeOutStart;
+        public double FadeOutEnd;
+        public double FadeInStart;
+        public double FadeInEnd;
+        // 延续链（- / +）：链头渲染整段，但音高按链上每个音符自己的音高；
+        // 用户画的 pitch 曲线（非 NaN）仍优先。
+        public readonly List<PitchSegment> PitchSegments = new();
+
+        public double PitchAt(double t)
+        {
+            foreach (var seg in PitchSegments)
+                if (t < seg.End - 1e-9) return seg.Pitch;
+            return PitchSegments.Count > 0 ? PitchSegments[^1].Pitch : Pitch;
+        }
     }
 
     public static Result Render(VoiceBank bank, G2P g2p, PinyinPhones phones, VoiceSynthesisSnapshot snapshot, double chunkStart, double chunkEnd,
@@ -60,14 +76,16 @@ internal static class AceRenderer
         for (int i = 0; i < notes.Count; i++)
         {
             var n = notes[i];
-            plans.Add(new NotePlan
+            var plan = new NotePlan
             {
                 Id = n.Id, Start = n.StartTime, End = n.EndTime, Pitch = n.Pitch,
                 Pinned = n.LeadingPhonemes.Count > 0 || n.BodyPhonemes.Count > 0,
                 PinnedLeading = n.LeadingPhonemes,
                 PinnedBody = n.BodyPhonemes,
                 PinnedBodyOffset = n.BodyOffset,
-            });
+            };
+            plan.PitchSegments.Add(new PitchSegment(plan.Start, plan.End, plan.Pitch));
+            plans.Add(plan);
         }
         // 音素产物按分块归属：只上报“起点落在本块”的音符（一个 note 只属于一个块），
         // 否则每个块都带上全 part 的音素，宿主合并时 key 重复会抛异常。
@@ -90,6 +108,7 @@ internal static class AceRenderer
             int head = i - 1;
             while (head > 0 && plans[head].IsContinuation) head--;
             plans[head].End = Math.Max(plans[head].End, plans[i].End);
+            plans[head].PitchSegments.Add(new PitchSegment(plans[i].Start, plans[i].End, plans[i].Pitch));
         }
         for (int i = 0; i < plans.Count; i++)
         {
@@ -113,6 +132,33 @@ internal static class AceRenderer
                 phonemes.Add(plan.Id, BuildSyllable(phones, plan));
         }
 
+        // UTAU CV 式 overlap：上一 note 的元音在下一 note 的辅音（preutterance）区间内淡出，
+        // 下一 note 的辅音同窗淡入；这样既不会把前音 sustain 全压到后音辅音上，也不是简单相加。
+        const double TransitionOverlap = 0.035;
+        for (int i = 0; i < plans.Count; i++)
+        {
+            if (plans[i].IsContinuation) continue;
+            int j = i + 1;
+            while (j < plans.Count && plans[j].IsContinuation) j++;
+            if (j >= plans.Count || plans[j].Entry == null) continue;
+            double nextHead = plans[j].Start;
+            if (nextHead > plans[i].End + 0.020) continue;
+            double nextAudio = AudioStartOfPlan(plans[j]);
+            double pre = nextHead - nextAudio;
+            // 自适应 overlap：落在下一个音节的辅音区间内（约 35% 辅音时长，夹在 10–45ms）；
+            // 零声母没有辅音，退化为 35ms 的元音交叉淡化。
+            double ov = pre <= 1e-6
+                ? TransitionOverlap
+                : Math.Min(pre, Math.Clamp(pre * 0.35, 0.010, 0.045));
+            double start = Math.Max(plans[i].Start, nextAudio);
+            double end = start + ov;
+            if (end <= start + 1e-4) continue;
+            plans[i].FadeOutStart = start;
+            plans[i].FadeOutEnd = end;
+            plans[j].FadeInStart = start;
+            plans[j].FadeInEnd = end;
+        }
+
         // ---- 2) 逐 note 渲染（只把落在本 chunk 的样本累加进 buf；cursor 从 note 头推进）----
         var counts = new int[plans.Count];
         for (int p = 0; p < plans.Count; p++)
@@ -125,11 +171,36 @@ internal static class AceRenderer
         int total = 0;
         foreach (var c in counts) total += c;
 
+        // 每个 note 先渲染到独立 buffer，再做相位补偿后混入主 buffer。
+        // 补偿只针对相邻 note 的 overlap 窗口；靠互相关找半周期内的最佳对齐。
+        var noteBufA = new float[outLen];
+        var noteBufB = new float[outLen];
+        float[]? prevBuf = null;
+        int prevCorr = 0;
+        bool useA = true;
         for (int p = 0; p < plans.Count; p++)
         {
             if (counts[p] == 0) continue;
             ct.ThrowIfCancellationRequested();
-            RenderNote(bank, snapshot, plans[p], buf, chunkStart, outLen, ct);
+            var noteBuf = useA ? noteBufA : noteBufB;
+            Array.Clear(noteBuf);
+            RenderNote(bank, snapshot, plans[p], noteBuf, chunkStart, outLen, ct);
+            int baseIndex = (int)Math.Round((Math.Max(AudioStartOfPlan(plans[p]), chunkStart) - chunkStart) * SampleRate);
+            int corr = 0;
+            if (prevBuf != null && plans[p].FadeInEnd > plans[p].FadeInStart + 1e-6)
+            {
+                corr = EstimatePhaseCorrection(prevBuf, prevCorr, noteBuf, baseIndex, plans[p],
+                    snapshot, chunkStart, outLen);
+                DbgPhase($"corr={corr} fade=[{plans[p].FadeInStart:F3},{plans[p].FadeInEnd:F3}] note={plans[p].Id}");
+            }
+            for (int i = 0; i < outLen; i++)
+            {
+                int dst = i + corr;
+                if (dst >= 0 && dst < outLen) buf[dst] += noteBuf[i];
+            }
+            prevBuf = noteBuf;
+            prevCorr = corr;
+            useA = !useA;
             var echo = BuildPitchEcho(snapshot, plans[p], chunkStart, chunkEnd);
             if (echo != null) pitchSegments.Add(echo);
             processed++;
@@ -146,6 +217,76 @@ internal static class AceRenderer
         return new Result { Audio = buf, Phonemes = phonemes, StartTime = chunkStart, Pitch = pitchSegments };
     }
 
+    static void DbgPhase(string line)
+    {
+        var path = Environment.GetEnvironmentVariable("ACESTD_DEBUG_LOG");
+        if (path == null) return;
+        try { System.IO.File.AppendAllText(path, "[phase] " + line + "\n"); } catch { }
+    }
+
+    static double PlanPitchAt(VoiceSynthesisSnapshot snapshot, NotePlan plan, double t)
+    {
+        var times = new[] { t };
+        var abs = snapshot.Pitch.Evaluator.Evaluate(times);
+        var dev = snapshot.PitchDeviation.Evaluator.Evaluate(times);
+        double p = double.IsNaN(abs[0]) ? plan.PitchAt(t) : abs[0];
+        return p + dev[0];
+    }
+
+    // 在相邻 note 的 overlap 窗口内，用归一化互相关找当前 note 相对前音的最佳相位偏移。
+    // 只允许 ±半周期（f0 决定），且相关性太低（噪声/辅音）就不补偿。
+    static int EstimatePhaseCorrection(float[] prevBuf, int prevCorr, float[] currBuf,
+        int currBase, NotePlan curr, VoiceSynthesisSnapshot snapshot, double chunkStart, int outLen)
+    {
+        double b = curr.FadeInStart;
+        int bi = (int)Math.Round((b - chunkStart) * SampleRate);
+        double pitch = PlanPitchAt(snapshot, curr, b);
+        double f0 = 440.0 * Math.Pow(2.0, (pitch - 69.0) / 12.0);
+        if (double.IsNaN(f0) || f0 < 60 || f0 > 2000) return 0;
+        double period = SampleRate / f0;
+        int w = Math.Max((int)Math.Round(period * 3.0), (int)Math.Round(0.060 * SampleRate));
+        w = Math.Min(w, (int)Math.Round(0.080 * SampleRate));
+        w = Math.Min(w, bi);
+        w = Math.Min(w, outLen - bi);
+        if (w < 64) { DbgPhase($"early w={w} bi={bi} f0={f0:F1}"); return 0; }
+
+        double omega = 2.0 * Math.PI * f0 / SampleRate;
+        double pr = 0, pi = 0, pa = 0;
+        for (int j = 0; j < w; j++)
+        {
+            int idx = bi - w + j - prevCorr;
+            if (idx < 0 || idx >= outLen) continue;
+            double x = prevBuf[idx];
+            double ang = omega * (j - w);
+            pr += x * Math.Cos(ang); pi -= x * Math.Sin(ang); pa += Math.Abs(x);
+        }
+        double cr = 0, ci = 0, ca = 0;
+        for (int j = 0; j < w; j++)
+        {
+            int idx = bi + j;
+            if (idx < 0 || idx >= outLen) continue;
+            double x = currBuf[idx];
+            double ang = omega * j;
+            cr += x * Math.Cos(ang); ci -= x * Math.Sin(ang); ca += Math.Abs(x);
+        }
+        if (pa <= 1e-9 || ca <= 1e-9) { DbgPhase($"early energy pa={pa:F3} ca={ca:F3}"); return 0; }
+        double ps = Math.Sqrt(pr * pr + pi * pi) / pa;
+        double cs = Math.Sqrt(cr * cr + ci * ci) / ca;
+        if (ps < 0.08 || cs < 0.08) { DbgPhase($"early strength ps={ps:F3} cs={cs:F3} pa={pa:F1} ca={ca:F1}"); return 0; }
+
+        double phasePrev = Math.Atan2(pi, pr);
+        double phaseCurr = Math.Atan2(ci, cr);
+        double delta = phaseCurr - phasePrev;
+        while (delta > Math.PI) delta -= 2 * Math.PI;
+        while (delta < -Math.PI) delta += 2 * Math.PI;
+        int corr = (int)Math.Round(delta / (2.0 * Math.PI) * period);
+        int half = (int)Math.Round(period / 2.0);
+        if (corr > half) corr -= (int)Math.Round(period);
+        if (corr < -half) corr += (int)Math.Round(period);
+        DbgPhase($"est b={b:F3} f0={f0:F1} phase={phasePrev:F2}/{phaseCurr:F2} strength={ps:F2}/{cs:F2} corr={corr}");
+        return corr;
+    }
+
     /// <summary>音高回显：按 100 Hz 采样本块内该 note 实际唱出的音高（宿主曲线 + 偏差，自由区回落 note 音高）。</summary>
     static List<Point>? BuildPitchEcho(VoiceSynthesisSnapshot snapshot, NotePlan plan, double chunkStart, double chunkEnd)
     {
@@ -160,7 +301,7 @@ internal static class AceRenderer
         var pts = new List<Point>(n);
         for (int i = 0; i < n; i++)
         {
-            double p = double.IsNaN(abs[i]) ? plan.Pitch : abs[i];
+            double p = double.IsNaN(abs[i]) ? plan.PitchAt(times[i]) : abs[i];
             pts.Add(new Point(times[i], p + dev[i]));
         }
         return pts;
@@ -217,6 +358,23 @@ internal static class AceRenderer
         return consSec + (virtualSec - leadSec);
     }
 
+    // UTAU CV 式 overlap：在下一个 note 的 preutterance 区间内，前音淡出、后音辅音淡入；
+    // 重叠长度取 min(35ms, 下一个 note 的 preutterance)。零 preutterance 时退化为 35ms
+    // 的元音-元音交叉淡化。
+    static double AudioStartOfPlan(NotePlan p)
+    {
+        if (p.Entry == null) return p.Start;
+        double lead = p.Entry.ConsFrames / (double)SampleRate;
+        double junction = p.Start;
+        if (p.Pinned)
+        {
+            lead = 0.0;
+            foreach (var ph in p.PinnedLeading) lead += Math.Max(0.0, ph.Duration);
+            junction = p.Start + p.PinnedBodyOffset;
+        }
+        return Math.Max(0.0, junction - lead);
+    }
+
     static void RenderNote(VoiceBank bank, VoiceSynthesisSnapshot snapshot, NotePlan plan,
         float[] buf, double chunkStart, int outLen, CancellationToken ct)
     {
@@ -245,9 +403,10 @@ internal static class AceRenderer
         for (int c = 0; c < ctrl; c++) times[c] = t0 + (t1 - t0) * c / (ctrl - 1);
         var abs = snapshot.Pitch.Evaluator.Evaluate(times);
         var dev = snapshot.PitchDeviation.Evaluator.Evaluate(times);
+        var timesAbs = (double[])times.Clone();
         for (int c = 0; c < ctrl; c++)
         {
-            double pv = double.IsNaN(abs[c]) ? plan.Pitch : abs[c];
+            double pv = double.IsNaN(abs[c]) ? plan.PitchAt(timesAbs[c]) : abs[c];
             times[c] = pv + dev[c];
         }
 
@@ -287,6 +446,18 @@ internal static class AceRenderer
             {
                 double s = ReadLoop(pcm, cursor, loopA, loopB);
                 double env = Envelope(t, noteEndRel);
+                if (t >= plan.FadeOutStart - audioStart && plan.FadeOutEnd > plan.FadeOutStart + 1e-9)
+                {
+                    double fs = plan.FadeOutStart - audioStart, fe = plan.FadeOutEnd - audioStart;
+                    if (t >= fe) env = 0.0;
+                    else if (t > fs) env *= (fe - t) / (fe - fs);
+                }
+                if (plan.FadeInEnd > plan.FadeInStart + 1e-9)
+                {
+                    double fs = plan.FadeInStart - audioStart, fe = plan.FadeInEnd - audioStart;
+                    if (t < fs) env = 0.0;
+                    else if (t < fe) env *= (t - fs) / (fe - fs);
+                }
                 if (env > 0)
                 {
                     long bi = baseIndex + i;
@@ -327,7 +498,7 @@ internal static class AceRenderer
         return level * (1.0 - r / Release);
     }
 
-    internal static bool IsDash(string lyric) => lyric.Trim() is "-" or "ー";
+    internal static bool IsDash(string lyric) => lyric.Trim() is "-" or "+" or "ー";
 
     /// <summary>无记忆软限幅：knee 以下原样，以上指数压到 ceiling 以下（避免 ±1.0 回绕/爆音）。</summary>
     public static float SoftLimit(float v)
