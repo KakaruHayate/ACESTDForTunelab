@@ -15,6 +15,10 @@ and ACE 虚拟歌姬. It ships two singer banks — **小夜 (utai)** and **小�
   **Peak compensation (P)**, **Accent (A)** and automation tracks **Breathiness / Voicing / Tension /
   Gender / Growl**; the breath/tension paths use the bundled HN-SEP model.
 
+- **All-note legato (v0.5.0)**: adjacent notes use an adaptive UTAU-CV-style overlap
+  (35% of the next consonant, clamped to 10–45 ms) plus fundamental-phase compensation;
+  `-` / `+` continuation chains keep the head vowel and switch pitch per chain note.
+
 Everything needed to sing is inside the `.tlx`: both voice banks, g2p data, the vocoder and HN-SEP.
 See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the license files under the package's
 `models/` folder. The vocoder weights are CC BY-NC-SA 4.0 (non-commercial).
