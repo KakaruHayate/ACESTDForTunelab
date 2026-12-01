@@ -30,7 +30,7 @@ BANKS = [
     ("tarara", "嗒啦啦", "ACE std 声库：410 音节 × 9 录制音高（G#3–G#5）。"),
     ("xiaojiuxian", "小酒仙", "ACE std 声库：410 音节 × 9 录制音高（G#3–G#5）。"),
     ("yishiqi", "伊拾七", "ACE std 声库：410 音节 × 9 录制音高（G#3–G#5）。"),
-    ("yunhao", "云颢", "ACE std 声库：410 音节 × 9 录制音高（G#3–G#5）。"),
+    ("yunhao", "云灏", "ACE std 声库：410 音节 × 9 录制音高（G#3–G#5）。"),
 ]
 BANK_IDS = [b[0] for b in BANKS]
 

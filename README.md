@@ -3,7 +3,7 @@
 ACE_std is a TuneLab voice engine built from the local "std" sample-singing engine of ACE Studio mobile
 and ACE 虚拟歌姬. It supports 12 ACE std banks — 小夜 (utai), 小艾 (kula), AC娘 (acfun), 楚瓷 (chuci), 火涟 (huolian),
 鲤沅 (lioy), 小莫 (miao), 绮萱 (qixuan), 嗒啦啦 (tarara), 小酒仙 (xiaojiuxian), 伊拾七 (yishiqi),
-云颢 (yunhao) — distributed as **plain voicebank ZIPs**, plus two synthesis modes.
+云灏 (yunhao) — distributed as **plain voicebank ZIPs**, plus two synthesis modes.
 
 - **Original (default)**: sample-by-sample reproduction of the ACE std engine (nearest recorded pitch,
   sample loop, linear resampling, linear ADSR, original overlap/limiter). No extra sound parameters.

@@ -2,7 +2,7 @@
 
 **ACE_std** 是给 TuneLab 用的语音引擎，音源来自 ACE Studio 移动版与 ACE 虚拟歌姬的本地
 「std」采样拼接引擎；支持 12 个 ACE std 声库（小夜、小艾、AC娘、楚瓷、火涟、鲤沅、小莫、绮萱、
-嗒啦啦、小酒仙、伊拾七、云颢）。主包只含引擎/模型；声库以**普通 zip** 分发，解压后由插件在
+嗒啦啦、小酒仙、伊拾七、云灏）。主包只含引擎/模型；声库以**普通 zip** 分发，解压后由插件在
 用户指定的“音源文件夹”里递归识别。
 
 插件有两种合成模式：
@@ -26,7 +26,7 @@
 3. 打开 TuneLab **设置 → 扩展 → ACE_std → 音源文件夹**，选择这个文件夹（或它的上级目录）。
    引擎会递归扫描所有 `voicebank.json`；保存设置后立即重扫，若声源选择器没刷新就重启 TuneLab。
 4. 语音轨选 **ACE_std**，再选已扫描到的声源：小夜 utai、小艾 kula、AC娘 acfun、楚瓷 chuci、
-   火涟 huolian、鲤沅 lioy、小莫 miao、绮萱 qixuan、嗒啦啦 tarara、小酒仙 xiaojiuxian、伊拾七 yishiqi、云颢 yunhao。
+   火涟 huolian、鲤沅 lioy、小莫 miao、绮萱 qixuan、嗒啦啦 tarara、小酒仙 xiaojiuxian、伊拾七 yishiqi、云灏 yunhao。
 5. 歌词填拼音（`ni hao shi jie`、`lv`）或汉字（内置 TinyPinyin 兼容 G2P）。
 6. **卡拍点固定为元音卡拍**：用 TIFA 逐样本估计的辅音时长把音频整体提前，声母/韵母拆成
    Leading/Body 音素，使元音落在 note 头。这是对 0.3.0 中“辅音落在拍点”交互问题的修正，
