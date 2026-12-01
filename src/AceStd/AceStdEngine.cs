@@ -10,12 +10,14 @@ using TuneLab.SDK;
 
 namespace AceStd;
 
-public sealed class AceStdEngine : IVoiceSynthesisEngine
+public sealed class AceStdEngine : IVoiceSynthesisEngine, IExtensionSettings
 {
     readonly Dictionary<string, VoiceBank> mBanks = new(StringComparer.Ordinal);
     readonly OrderedMap<string, VoiceSourceInfo> mInfos = new();
     G2P? mG2P;
     PinyinPhones? mPhones;
+    string mVoicebankRoot = "";
+    bool mInitialized;
 
     static readonly ObjectConfig sEmptyObject = ObjectConfig.Create(new OrderedMap<PropertyKey, IControllerConfig>());
     static readonly Map<int, ObjectConfig> sEmptyPhonemeConfigs = new();
@@ -28,7 +30,13 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine
                          ?? throw new InvalidOperationException("无法定位插件包目录");
         mG2P = G2P.Load(packageDir);
         mPhones = PinyinPhones.Load(packageDir);
-        var banks = VoiceBank.LoadCatalog(packageDir);
+        LoadBanks();
+        mInitialized = true;
+    }
+
+    void LoadBanks()
+    {
+        var banks = VoiceBank.LoadFromFolder(mVoicebankRoot);
         // Deterministic source order (image order; unknown banks after).
         string[] preferred = { "utai", "kula", "acfun", "chuci", "huolian", "lioy", "miao",
                                "qixuan", "tarara", "xiaojiuxian", "yishiqi", "yunhao" };
@@ -49,8 +57,27 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine
         }
     }
 
+    // ---- IExtensionSettings: 音源文件夹 ----
+    public ObjectConfig GetSettingsConfig(IExtensionSettingsContext context)
+    {
+        bool zh = TuneLabContext.Global.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        var props = new OrderedMap<PropertyKey, IControllerConfig>();
+        props.Add(new PropertyKey("voicebank_root", zh ? "音源文件夹" : "Voicebank folder"),
+            PathPickerConfig.CreateFolder(mVoicebankRoot)
+                .WithPickerTitle(zh ? "选择包含 voicebank.json 的音源文件夹" : "Select a folder containing voicebank.json"));
+        return ObjectConfig.Create(props);
+    }
+
+    public void ApplySettings(PropertyObject settings)
+    {
+        mVoicebankRoot = settings.GetString("voicebank_root", "");
+        // 设置保存后立即重扫；TuneLab 的声源选择器通常要重启才刷新，见文档。
+        if (mInitialized) LoadBanks();
+    }
+
     public void Destroy()
     {
+        mInitialized = false;
         mBanks.Clear();
         mInfos.Clear();
         mG2P = null;

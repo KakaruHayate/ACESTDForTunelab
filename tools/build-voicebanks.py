@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Build ACE_std voicebank resource packs (*.tlx) from ACESamplers + TIFA c maps.
+"""Build ACE_std plain voicebank zips from ACESamplers + TIFA c maps.
 
-Layout of each pack (a code-less TuneLab resource package, manifest.type = "voicebank"):
-  manifest.json
-  banks/catalog.json
-  banks/<bank>/index.json
-  banks/<bank>/*.m4a
+Layout of each ZIP:
+  acestd-voicebank-<bank>/
+    voicebank.json       # identification config (bank=".", index="index.json")
+    index.json
+    *.m4a
 
-The main ACE_std plugin package no longer contains voicebanks; it discovers these
-sibling extension packages at Init (see VoiceBank.LoadCatalog).
+The user extracts the ZIPs into an ordinary folder, then picks that folder in
+TuneLab: Settings -> Extensions -> ACE_std -> Voicebank folder. The engine scans
+the folder recursively for voicebank.json; voicebanks are NOT TuneLab extensions.
 """
 import argparse, json, os, re, statistics, wave, zipfile, shutil
 
@@ -195,30 +196,15 @@ def main():
             "syllables": syls,
             "entries": entries,
         }
-        pack_dir = os.path.join(args.out, "_build", bank)
+        pack_dir = os.path.join(args.out, "_build", f"acestd-voicebank-{bank}")
         if os.path.exists(pack_dir):
             shutil.rmtree(pack_dir)
-        bank_dir = os.path.join(pack_dir, "banks", bank)
-        os.makedirs(bank_dir)
-        json.dump(index, open(os.path.join(bank_dir, "index.json"), "w", encoding="utf-8"),
+        os.makedirs(pack_dir)
+        json.dump(index, open(os.path.join(pack_dir, "index.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, separators=(",", ":"))
         for e in entries:
-            shutil.copyfile(os.path.join(src_dir, e["f"]), os.path.join(bank_dir, e["f"]))
-        catalog = {"format": "ace-std-banks-1", "voices": [{
-            "id": bank, "dir": bank, "displayName": f"{cn} ({bank})", "description": desc,
-        }]}
-        json.dump(catalog, open(os.path.join(pack_dir, "banks", "catalog.json"), "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=1)
-        manifest = {
-            "id": f"com.acemobile.acestd.voicebank.{bank}",
-            "name": f"ACE_std 声库 — {cn}",
-            "version": "1.0.0",
-            "type": "voicebank",
-            "description": desc,
-        }
-        json.dump(manifest, open(os.path.join(pack_dir, "manifest.json"), "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=2)
-        # 声库自身的识别配置：引擎不依赖 TuneLab 扩展列表，只认这个文件。
+            shutil.copyfile(os.path.join(src_dir, e["f"]), os.path.join(pack_dir, e["f"]))
+        # 声库自身的识别配置：普通解压文件夹；引擎递归扫描 voicebank.json。
         voicebank_cfg = {
             "format": "acestd-voicebank-1",
             "engine": "ACEStd",
@@ -226,21 +212,26 @@ def main():
             "name": f"{cn} ({bank})",
             "version": "1.0.0",
             "description": desc,
-            "bank": f"banks/{bank}",
-            "index": f"banks/{bank}/index.json",
+            "bank": ".",
+            "index": "index.json",
         }
         json.dump(voicebank_cfg, open(os.path.join(pack_dir, "voicebank.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=2)
-        # pack
-        tlx = os.path.join(args.out, f"acestd-voicebank-{bank}.tlx")
-        if os.path.exists(tlx):
-            os.remove(tlx)
-        with zipfile.ZipFile(tlx, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
+        open(os.path.join(pack_dir, "README.txt"), "w", encoding="utf-8", newline="\n").write(
+            f"{cn} ({bank})\nACE_std voicebank\n\n"
+            "Extract this folder anywhere, then in TuneLab:\n"
+            "  Settings -> Extensions -> ACE_std -> Voicebank folder\n"
+            "choose the parent folder that contains it. Restart TuneLab after adding/removing banks.\n")
+        # 普通 zip：根目录 acestd-voicebank-<id>/，用户解压后由插件扫描
+        out_zip = os.path.join(args.out, f"acestd-voicebank-{bank}.zip")
+        if os.path.exists(out_zip):
+            os.remove(out_zip)
+        with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
             for root, _, names in os.walk(pack_dir):
                 for n in sorted(names):
                     p = os.path.join(root, n)
                     rel = os.path.relpath(p, pack_dir).replace("\\", "/")
-                    zi = zipfile.ZipInfo(rel, date_time=(2026, 12, 1, 0, 0, 0))
+                    zi = zipfile.ZipInfo(f"acestd-voicebank-{bank}/{rel}", date_time=(2026, 12, 1, 0, 0, 0))
                     zi.compress_type = zipfile.ZIP_DEFLATED
                     zi.external_attr = 0o644 << 16
                     with open(p, "rb") as f, z.open(zi, "w") as w:
@@ -249,6 +240,11 @@ def main():
                             if not chunk:
                                 break
                             w.write(chunk)
+        shutil.rmtree(pack_dir)
+        summary[bank] = {"entries": len(entries), "syllables": len(syls),
+                         "missing_loop": missing_loop, "default_c": missing_c,
+                         "zip_bytes": os.path.getsize(out_zip)}
+        print(bank, summary[bank], flush=True)
         shutil.rmtree(pack_dir)
         summary[bank] = {"entries": len(entries), "syllables": len(syls),
                          "missing_loop": missing_loop, "default_c": missing_c,

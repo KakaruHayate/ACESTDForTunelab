@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.1 — 2026-12-01
+
+- **声库分发改为普通 zip + 音源文件夹**：不再把声库注册为 TuneLab 扩展包（避免扩展页被 12 个
+  voicebank 塞满）。每个声库是一个 zip，解压后得到 `acestd-voicebank-<id>/` 目录，含
+  `voicebank.json`、`index.json` 和 m4a。
+- 引擎实现 `IExtensionSettings`：TuneLab **设置 → 扩展 → ACE_std → 音源文件夹** 选择一个目录；
+  引擎递归扫描该目录下所有 `voicebank.json`，加载全部声库。设置保存后立即重扫；声源选择器
+  如未刷新，重启 TuneLab。
+- 0.6.0 的 TuneLab voicebank 扩展包方式作废。
+
 ## 0.6.0 — 2026-12-01
 
 - **声库从插件中分离**：主包不再包含任何 m4a 声库；12 个声库各自成为独立的 TuneLab

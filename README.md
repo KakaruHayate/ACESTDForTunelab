@@ -3,7 +3,7 @@
 ACE_std is a TuneLab voice engine built from the local "std" sample-singing engine of ACE Studio mobile
 and ACE 虚拟歌姬. It supports 12 ACE std banks — 小夜 (utai), 小艾 (kula), AC娘 (acfun), 楚瓷 (chuci), 火涟 (huolian),
 鲤沅 (lioy), 小莫 (miao), 绮萱 (qixuan), 嗒啦啦 (tarara), 小酒仙 (xiaojiuxian), 伊拾七 (yishiqi),
-云颢 (yunhao) — distributed as **separate TuneLab voicebank resource packages**, plus two synthesis modes.
+云颢 (yunhao) — distributed as **plain voicebank ZIPs**, plus two synthesis modes.
 
 - **Original (default)**: sample-by-sample reproduction of the ACE std engine (nearest recorded pitch,
   sample loop, linear resampling, linear ADSR, original overlap/limiter). No extra sound parameters.
@@ -28,7 +28,13 @@ See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the license files under
 ## Install
 
 Grab `acestd-<rid>.tlx` from a release and install it in TuneLab (Extensions → Install Extension, or
-drag the file into the window). Then choose **ACE_std** on a voice track and pick a singer.
+drag the file into the window). Download the voicebank ZIPs, extract them into any folder (each ZIP
+contains an `acestd-voicebank-<id>/` folder), then choose that folder in
+**Settings → Extensions → ACE_std → Voicebank folder**. The engine scans recursively for
+`voicebank.json`. Then choose **ACE_std** on a voice track and pick a singer.
+
+Voicebanks are ordinary folders, not TuneLab extensions; install/remove one by adding/removing its
+folder and choosing the parent folder again (restart TuneLab if the source picker does not refresh).
 
 ## Build
 
@@ -42,6 +48,7 @@ assets/
   models/hnsep/...           # hnsep_240512 .onnx + hnsep.yaml + LICENSE
 # voicebanks are built separately (not part of the main .tlx):
 #   tools/build-voicebanks.py --samplers ... --existing-c ... --tifa-new ... --out artifacts/voicebanks
+#   -> plain acestd-voicebank-<id>.zip (folder with voicebank.json + index.json + m4a)
 ```
 
 ```powershell

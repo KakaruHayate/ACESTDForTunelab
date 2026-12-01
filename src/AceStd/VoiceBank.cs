@@ -54,17 +54,6 @@ internal sealed class VoiceBank
         public int c { get; set; }
         public string? f { get; set; }
     }
-    sealed class CatalogDto
-    {
-        public List<CatalogVoiceDto>? voices { get; set; }
-    }
-    sealed class CatalogVoiceDto
-    {
-        public string? id { get; set; }
-        public string? dir { get; set; }
-        public string? displayName { get; set; }
-        public string? description { get; set; }
-    }
     sealed class VoicebankConfigDto
     {
         public string? format { get; set; }
@@ -78,73 +67,42 @@ internal sealed class VoiceBank
     }
 
     /// <summary>
-    /// 加载所有已安装声库：
-    ///   · 主包自身的 banks/catalog.json（向后兼容/开发用）；
-    ///   · 与主包同级的 TuneLab 资源包（manifest.type = "voicebank"），每个包带 banks/catalog.json。
-    /// 声库从插件包中分离后，主包不再自带任何声库；用户通过 TuneLab 扩展页安装/卸载声库资源包。
+    /// 递归扫描用户配置的“音源文件夹”：每个含 voicebank.json 的目录 = 一个声库。
+    /// 声库以普通 zip 分发，用户解压到任意文件夹，然后在 TuneLab 设置 → 扩展 → ACE_std
+    /// 选择这个文件夹即可；不再把声库做成 TuneLab 扩展包。
     /// </summary>
-    public static IReadOnlyList<VoiceBank> LoadCatalog(string packageDir)
+    public static IReadOnlyList<VoiceBank> LoadFromFolder(string? root)
     {
         var result = new List<VoiceBank>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return result;
 
-        void AddFromCatalog(string catalogPath, string banksRoot)
+        var stack = new Stack<string>();
+        stack.Push(root);
+        int visited = 0;
+        while (stack.Count > 0 && visited < 20000)
         {
+            var dir = stack.Pop();
+            visited++;
+            if (TryAddFromConfig(dir, result, seen))
+                continue; // 声库目录本身不再向下扫描，避免把 m4a 子目录误当声库
             try
             {
-                if (!File.Exists(catalogPath)) return;
-                var dto = JsonSerializer.Deserialize<CatalogDto>(File.ReadAllText(catalogPath));
-                if (dto?.voices == null) return;
-                foreach (var v in dto.voices)
+                foreach (var sub in Directory.EnumerateDirectories(dir))
                 {
-                    if (string.IsNullOrEmpty(v.id) || string.IsNullOrEmpty(v.dir)) continue;
-                    if (!seen.Add(v.id!)) continue;
                     try
                     {
-                        var bank = Load(Path.Combine(banksRoot, v.dir!));
-                        if (bank.VoiceId.Length == 0) bank.VoiceId = v.id!;
-                        bank.DisplayName = string.IsNullOrEmpty(v.displayName) ? bank.Name : v.displayName!;
-                        bank.Description = v.description ?? "";
-                        result.Add(bank);
+                        var attr = File.GetAttributes(sub);
+                        if ((attr & FileAttributes.ReparsePoint) != 0) continue;
                     }
-                    catch
-                    {
-                        // 单个声库损坏不应拖垮整个引擎；扩展页仍会显示该包。
-                    }
+                    catch { }
+                    stack.Push(sub);
                 }
             }
             catch
             {
-                // 坏 catalog / 读取失败：忽略这个包。
+                // 某个子目录无权限/损坏：继续扫描其他目录。
             }
-        }
-
-        // 1) 主包自带（旧布局/开发）
-        AddFromCatalog(Path.Combine(packageDir, "banks", "catalog.json"),
-            Path.Combine(packageDir, "banks"));
-
-        // 2) 同级的 voicebank 资源包
-        try
-        {
-            var extensionsRoot = Directory.GetParent(packageDir)?.FullName;
-            if (extensionsRoot != null && Directory.Exists(extensionsRoot))
-            {
-                foreach (var dir in Directory.GetDirectories(extensionsRoot))
-                {
-                    if (string.Equals(Path.GetFullPath(dir), Path.GetFullPath(packageDir), StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    if (TryAddFromConfig(dir, result, seen)) continue;
-                    var manifestPath = Path.Combine(dir, "manifest.json");
-                    if (!File.Exists(manifestPath)) continue;
-                    if (!IsVoicebankPackage(manifestPath)) continue;
-                    AddFromCatalog(Path.Combine(dir, "banks", "catalog.json"),
-                        Path.Combine(dir, "banks"));
-                }
-            }
-        }
-        catch
-        {
-            // 扩展根目录不可枚举：保持已有声库。
         }
         return result;
     }
@@ -162,7 +120,11 @@ internal sealed class VoiceBank
             if (cfg == null || string.IsNullOrEmpty(cfg.id)) return false;
             if (!string.Equals(cfg.format, "acestd-voicebank-1", StringComparison.Ordinal)) return false;
             if (!string.Equals(cfg.engine, "ACEStd", StringComparison.Ordinal)) return false;
-            var bankDir = Path.Combine(dir, cfg.bank ?? Path.Combine("banks", cfg.id));
+            var bankDir = dir;
+            if (!string.IsNullOrEmpty(cfg.bank))
+                bankDir = Path.GetFullPath(Path.Combine(dir, cfg.bank));
+            else if (!string.IsNullOrEmpty(cfg.index))
+                bankDir = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(dir, cfg.index))) ?? dir;
             var bank = Load(bankDir);
             if (bank.VoiceId.Length == 0) bank.VoiceId = cfg.id!;
             bank.DisplayName = string.IsNullOrEmpty(cfg.name) ? bank.Name : cfg.name!;
@@ -175,29 +137,6 @@ internal sealed class VoiceBank
         {
             return false;
         }
-    }
-
-    static bool IsVoicebankPackage(string manifestPath)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
-            var root = doc.RootElement;
-            if (root.TryGetProperty("type", out var type) &&
-                string.Equals(type.GetString(), "voicebank", StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (root.TryGetProperty("extensions", out var exts) && exts.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var e in exts.EnumerateArray())
-                {
-                    if (e.TryGetProperty("type", out var t) &&
-                        string.Equals(t.GetString(), "voicebank", StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-            }
-        }
-        catch { }
-        return false;
     }
 
     static VoiceBank Load(string bankDir)
