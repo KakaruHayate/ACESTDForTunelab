@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using TuneLab.Foundation;
 using TuneLab.SDK;
 
@@ -28,6 +29,13 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine
         mG2P = G2P.Load(packageDir);
         mPhones = PinyinPhones.Load(packageDir);
         var banks = VoiceBank.LoadCatalog(packageDir);
+        // Deterministic source order (image order; unknown banks after).
+        string[] preferred = { "utai", "kula", "acfun", "chuci", "huolian", "lioy", "miao",
+                               "qixuan", "tarara", "xiaojiuxian", "yishiqi", "yunhao" };
+        banks = banks.OrderBy(b => {
+            int i = Array.IndexOf(preferred, b.VoiceId);
+            return i < 0 ? int.MaxValue : i;
+        }).ThenBy(b => b.VoiceId, StringComparer.Ordinal).ToList();
         mBanks.Clear();
         mInfos.Clear();
         foreach (var bank in banks)

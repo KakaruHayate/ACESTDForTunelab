@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 — 2026-12-01
+
+- **声库从插件中分离**：主包不再包含任何 m4a 声库；12 个声库各自成为独立的 TuneLab
+  `voicebank` 资源包（`acestd-voicebank-<id>.tlx`），可单独安装/卸载。主包只保留引擎、g2p、
+  TIFA 音素表与 HiFi 模型（约 118 MB）。
+- **声库发现**：引擎 Init 扫描同级 TuneLab 扩展包，凡 `manifest.type == "voicebank"` 且带
+  `banks/catalog.json` 的包都会并入声源列表；TuneLab 扩展页即是声库管理器。
+- 新增 10 个 ACE std 声库：AC娘 acfun、楚瓷 chuci、火涟 huolian、鲤沅 lioy、小莫 miao、
+  绮萱 qixuan、嗒啦啦 tarara、小酒仙 xiaojiuxian、伊拾七 yishiqi、云颢 yunhao；kula 补齐
+  D5/F5/G#5 三个新录音音高（总 9 音高）。
+- 新增声库全部经过 TIFA 逐样本对齐（与 0.4 相同：跳过零声母、pad300+截断首1s、失败用音节中位）。
+- 已知：安装/卸载声库包后需重启 TuneLab 才会刷新声源列表。
+
 ## 0.5.0 — 2026-12-01
 
 - **所有相邻音符的衔接改为 UTAU CV 式 overlap**：不再把前音 100ms release 直接叠到后音辅音上。

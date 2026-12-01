@@ -1,9 +1,9 @@
 {
   "id": "com.acemobile.acestd.tunelab",
   "name": "ACE_std",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "KakaruHayate",
-  "description": "ACE Studio 移动版 / ACE 虚拟歌姬内置本地采样音源的 TuneLab 语音引擎：内置 小夜(utai) 与 小艾(kula)；逐样本 TIFA 元音卡拍；支持 -/+ 延音转音（音高按链上音符）；UTAU 式连奏 crossfade。",
+  "description": "ACE Studio 移动版 / ACE 虚拟歌姬 std 采样引擎（TuneLab）：声库已拆分为独立 voicebank 资源包；主包只含引擎、g2p 与 HiFi 模型。支持 TIFA 元音卡拍、pinned phonemes、UTAU 式连奏与相位补偿。",
   "sdk-version": "1.1",
   "extensions": [
     {

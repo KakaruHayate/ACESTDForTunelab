@@ -1,7 +1,9 @@
 # ACE_std for TuneLab
 
 ACE_std is a TuneLab voice engine built from the local "std" sample-singing engine of ACE Studio mobile
-and ACE 虚拟歌姬. It ships two singer banks — **小夜 (utai)** and **小艾 (kula)** — and two synthesis modes.
+and ACE 虚拟歌姬. It supports 12 ACE std banks — 小夜 (utai), 小艾 (kula), AC娘 (acfun), 楚瓷 (chuci), 火涟 (huolian),
+鲤沅 (lioy), 小莫 (miao), 绮萱 (qixuan), 嗒啦啦 (tarara), 小酒仙 (xiaojiuxian), 伊拾七 (yishiqi),
+云颢 (yunhao) — distributed as **separate TuneLab voicebank resource packages**, plus two synthesis modes.
 
 - **Original (default)**: sample-by-sample reproduction of the ACE std engine (nearest recorded pitch,
   sample loop, linear resampling, linear ADSR, original overlap/limiter). No extra sound parameters.
@@ -35,10 +37,11 @@ and the runtime assets (voice banks, g2p data, models — not in git):
 
 ```
 assets/
-  banks/{utai,kula}/...      # m4a + index.json + catalog.json
-  g2p/{pinyin_table.txt,pinyin_codes.bin,pinyin_phones.txt}   # pinyin_phones.txt: TIFA phone split
+  g2p/{pinyin_table.txt,pinyin_codes.bin,pinyin_phones.txt}   # shared G2P + TIFA phone split
   models/vocoder/...         # openvpi PC-NSF-HiFiGAN .onnx + vocoder.yaml + notices
   models/hnsep/...           # hnsep_240512 .onnx + hnsep.yaml + LICENSE
+# voicebanks are built separately (not part of the main .tlx):
+#   tools/build-voicebanks.py --samplers ... --existing-c ... --tifa-new ... --out artifacts/voicebanks
 ```
 
 ```powershell
@@ -46,7 +49,8 @@ assets/
 ./tools/build.ps1 -TuneLabDir "C:\Program Files\TuneLab"     # -> artifacts/package
 ./tools/pack-tlx.ps1 -Rid win-x64                             # -> artifacts/acestd-win-x64.tlx
 
-# CI: TUNELAB_SDK_URL points at a TuneLab release archive; ACESTD_ASSETS_URL at a zip of assets/
+# CI: TUNELAB_SDK_URL points at a TuneLab release archive; ACESTD_ASSETS_URL at the core assets zip
+#     (g2p + models only; no banks).
 ```
 
 Platform notes:

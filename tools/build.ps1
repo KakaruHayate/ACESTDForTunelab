@@ -94,7 +94,7 @@ $manifest.extensions[0].platforms = @($Rid)
 $json = $manifest | ConvertTo-Json -Depth 12
 [System.IO.File]::WriteAllText($manifestPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 
-$required = @("manifest.json", "AceStd.dll", "banks/catalog.json", "g2p/pinyin_table.txt",
+$required = @("manifest.json", "AceStd.dll", "g2p/pinyin_table.txt", "g2p/pinyin_phones.txt",
               "models/vocoder/vocoder.yaml", "models/hnsep/hnsep.yaml")
 foreach ($rel in $required) {
     if (-not (Test-Path (Join-Path $package $rel))) { throw "package is missing $rel" }

@@ -1,7 +1,9 @@
 # ACE_std
 
 ACE_std is a TuneLab voice engine built from the local "std" sample-singing engine of ACE Studio mobile
-and ACE 虚拟歌姬. It ships two singer banks: **小夜 (utai)** and **小艾 (kula)**.
+and ACE 虚拟歌姬. It supports 12 ACE std banks (utai, kula, acfun, chuci, huolian, lioy, miao, qixuan,
+tarara, xiaojiuxian, yishiqi, yunhao), distributed as separate TuneLab **voicebank resource packages**;
+the main package contains only the engine and models.
 
 It has two synthesis modes:
 
@@ -14,7 +16,7 @@ It has two synthesis modes:
   **Peak compensation (P)**, **Accent (A)** and five automation tracks — **Breathiness, Voicing, Tension,
   Gender, Growl** — implemented with the bundled HN-SEP harmonic/noise separator.
 
-Voice data and models are bundled for research/interoperability use; see `THIRD-PARTY-NOTICES.md` and the
+Models are bundled with the main package; voicebanks are separate resource packages. Voice data and models are for research/interoperability use; see `THIRD-PARTY-NOTICES.md` and the
 license files under `models/`. The vocoder weights are CC BY-NC-SA 4.0 (non-commercial).
 
 ## Usage
