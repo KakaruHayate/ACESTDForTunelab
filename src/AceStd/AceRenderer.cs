@@ -43,6 +43,7 @@ internal static class AceRenderer
         public bool IsContinuation;
         public BankEntry? Entry;
         public bool Pinned;
+        public bool TailInsideNote;   // 段落最后一个音符：release 收在音符内部
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedLeading = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedBody = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public double PinnedBodyOffset;
@@ -167,6 +168,16 @@ internal static class AceRenderer
             if (plans[p].End + Release < chunkStart || plans[p].Start >= chunkEnd) continue;
             counts[p]++;
         }
+        // 本 block 的最后一条 note 是段落末尾：release 提前到 note 内部结束，避免尾巴漏出。
+        NotePlan? tailPlan = null;
+        for (int p = 0; p < plans.Count; p++)
+        {
+            if (plans[p].IsContinuation || plans[p].Entry == null) continue;
+            if (plans[p].End + Release < chunkStart || plans[p].Start >= chunkEnd) continue;
+            tailPlan = plans[p];
+        }
+        if (tailPlan != null) tailPlan.TailInsideNote = true;
+
         int processed = 0;
         int total = 0;
         foreach (var c in counts) total += c;
@@ -397,7 +408,7 @@ internal static class AceRenderer
 
         // 音高曲线：音频起点（含辅音提前量）到 release 尾巴
         double t0 = audioStart;
-        double t1 = plan.End + Release;
+        double t1 = plan.End + (plan.TailInsideNote ? 0.0 : Release);
         int ctrl = Math.Max(2, (int)((t1 - t0) * ControlRate) + 1);
         var times = new double[ctrl];
         for (int c = 0; c < ctrl; c++) times[c] = t0 + (t1 - t0) * c / (ctrl - 1);
@@ -445,7 +456,7 @@ internal static class AceRenderer
             if (i >= first)
             {
                 double s = ReadLoop(pcm, cursor, loopA, loopB);
-                double env = Envelope(t, noteEndRel);
+                double env = Envelope(t, noteEndRel, plan.TailInsideNote);
                 if (t >= plan.FadeOutStart - audioStart && plan.FadeOutEnd > plan.FadeOutStart + 1e-9)
                 {
                     double fs = plan.FadeOutStart - audioStart, fe = plan.FadeOutEnd - audioStart;
@@ -486,16 +497,32 @@ internal static class AceRenderer
     }
 
     /// <summary>线性 ADSR：attack 10ms → decay 200ms 到 sustain 0.96 → 松键后 100ms 线性 release。</summary>
-    internal static double Envelope(double t, double noteDur)
+    static double BaseLevel(double t)
     {
         if (t <= 0) return 0;
         if (t < Attack) return t / Attack;
         if (t < Attack + Decay) return 1.0 - (1.0 - Sustain) * (t - Attack) / Decay;
-        if (t < noteDur) return Sustain;
-        double r = t - noteDur;
-        if (r >= Release) return 0;
-        double level = noteDur >= Attack + Decay ? Sustain : Envelope(noteDur, double.MaxValue);
-        return level * (1.0 - r / Release);
+        return Sustain;
+    }
+
+    internal static double Envelope(double t, double noteDur, bool tailInsideNote = false)
+    {
+        if (t <= 0) return 0;
+        double levelNow = BaseLevel(t);
+        if (!tailInsideNote)
+        {
+            if (t < noteDur) return levelNow;
+            double r = t - noteDur;
+            if (r >= Release) return 0;
+            double level = noteDur >= Attack + Decay ? Sustain : BaseLevel(noteDur);
+            return level * (1.0 - r / Release);
+        }
+        // 段落末尾：从 noteDur-Release 开始衰减，到 noteDur 正好为 0，音频段也在 noteDur 结束。
+        if (t >= noteDur) return 0;
+        double fadeStart = Math.Max(0.0, noteDur - Release);
+        if (t <= fadeStart) return levelNow;
+        double fade = (noteDur - t) / Math.Max(1e-9, noteDur - fadeStart);
+        return levelNow * fade;
     }
 
     internal static bool IsDash(string lyric) => lyric.Trim() is "-" or "+" or "ー";

@@ -82,8 +82,8 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         mContext.Notes.ItemRemoved.Subscribe(_ => MarkAllDirty());
         mContext.PartProperties.Modified.Subscribe(MarkAllDirty);
         mContext.PartProperties.Modified.Subscribe(RefreshAutomationSubscriptions);
-        mContext.Pitch.RangeModified.Subscribe((_, __) => MarkAllDirty());
-        mContext.PitchDeviation.RangeModified.Subscribe((_, __) => MarkAllDirty());
+        mContext.Pitch.RangeModified.Subscribe((s, e) => MarkRangeDirty(s, e));
+        mContext.PitchDeviation.RangeModified.Subscribe((s, e) => MarkRangeDirty(s, e));
     }
 
     readonly Dictionary<string, ISynthesisAutomation> mAutomationSubs = new(StringComparer.Ordinal);
@@ -96,7 +96,7 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
             if (mAutomationSubs.TryGetValue(kv.Key, out var existing) &&
                 ReferenceEquals(existing, kv.Value)) continue;
             mAutomationSubs[kv.Key] = kv.Value;
-            kv.Value.RangeModified.Subscribe((_, __) => MarkAllDirty());
+            kv.Value.RangeModified.Subscribe((s, e) => MarkRangeDirty(s, e));
         }
     }
 
@@ -106,6 +106,20 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
         foreach (var p in mPieces) p.Dirty = true;
         RefreshSnapshots();
         NotifyProducts();
+    }
+
+    // 自动化/音高曲线只影响其时间范围内的 audio block：只标脏相交段，避免编辑一条曲线时
+    // 全部 block 重渲染（HiFi 下表现为其他曲线/波形一起重新加载）。
+    void MarkRangeDirty(double start, double end)
+    {
+        if (mDisposed) return;
+        if (end < start) (start, end) = (end, start);
+        if (end <= start) end = start + 1e-6;
+        foreach (var p in mPieces)
+            if (p.End >= start && p.Start <= end)
+                p.Dirty = true;
+        RefreshSnapshots();
+        mStatusChanged.Invoke();
     }
 
     public string DefaultLyric => "a";
@@ -198,7 +212,9 @@ internal sealed class AceStdSession : IVoiceSynthesisSession
             }
 
             double start = NoteAudioStart(notes[first]);
-            double end = notes[last].EndTime.Value + AceRenderer.Release;
+            // 段落最后一个音符的 release 收在音符内部（由 renderer 的 TailInsideNote 提前起 release），
+            // 因此 block 不需要再向后延长 Release，波形尾巴不会漏到音符外。
+            double end = notes[last].EndTime.Value;
             if (last + 1 < notes.Count)
             {
                 double nextStart = NoteAudioStart(notes[last + 1]);

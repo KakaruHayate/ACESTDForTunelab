@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.2 — 2026-12-02
+
+- **段落末尾 release 收进 note 内**：每个 block 的最后一个音符从 `noteEnd-100ms` 开始
+  release，并在 `noteEnd` 归零；block/audio segment 也以 noteEnd 结束，波形尾巴不再漏到
+  音符外（原版与 HiFi 都生效）。
+- **修复 HiFi 自动化曲线编辑导致全曲重渲染**：不再对 automation / pitch / pitchDeviation 的
+  `RangeModified` 全量标脏，只标脏与修改区间相交的 block；编辑一条曲线不会让其他曲线/波形
+  一起重新加载。
+- 声库仍是普通 zip + 音源文件夹，未改变。
+
 ## 0.6.1 — 2026-12-01
 
 - **声库分发改为普通 zip + 音源文件夹**：不再把声库注册为 TuneLab 扩展包（避免扩展页被 12 个

@@ -1,7 +1,7 @@
 {
   "id": "com.acemobile.acestd.tunelab",
   "name": "ACE_std",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "author": "KakaruHayate",
   "description": "ACE Studio 移动版 / ACE 虚拟歌姬 std 采样引擎（TuneLab）：主包只含引擎、g2p 与 HiFi 模型；声库以普通 zip 分发，解压后由插件在“音源文件夹”里递归识别（voicebank.json），不再作为 TuneLab 扩展包。",
   "sdk-version": "1.1",

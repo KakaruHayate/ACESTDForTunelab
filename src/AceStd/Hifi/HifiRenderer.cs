@@ -31,6 +31,7 @@ internal static class HifiRenderer
         public bool IsContinuation;
         public BankEntry? Entry;
         public bool Pinned;
+        public bool TailInsideNote;
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedLeading = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedBody = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public double PinnedBodyOffset;
@@ -156,6 +157,7 @@ internal static class HifiRenderer
             if (plan.End + AceRenderer.Release < chunkStart || plan.Start >= chunkEnd) continue;
             tasks.Add(plan);
         }
+        if (tasks.Count > 0) tasks[^1].TailInsideNote = true;
 
         double peakComp = snapshot.PartProperties.GetDouble(Declarations.KeyHifiPeakComp, 86);
         double accent = snapshot.PartProperties.GetDouble(Declarations.KeyHifiAccent, 0);
@@ -290,7 +292,7 @@ internal static class HifiRenderer
         double audioStart = Math.Max(junction - leadSec, chunkStart);
         leadSec = Math.Max(0.0, junction - audioStart);
         double noteEndRel = Math.Max(0.020, plan.End - audioStart);
-        double totalDur = noteEndRel + AceRenderer.Release;
+        double totalDur = noteEndRel + (plan.TailInsideNote ? 0.0 : AceRenderer.Release);
         int noteSamples = (int)Math.Round(totalDur * SampleRate);
         if (noteSamples <= 0) return;
 
@@ -456,7 +458,7 @@ internal static class HifiRenderer
         for (int i = 0; i < seg.Length; i++)
         {
             double t = i / (double)SampleRate;
-            double env = AceRenderer.Envelope(t, noteEndRel);
+            double env = AceRenderer.Envelope(t, noteEndRel, plan.TailInsideNote);
             if (plan.FadeOutEnd > plan.FadeOutStart + 1e-9)
             {
                 double fs = plan.FadeOutStart - audioStart, fe = plan.FadeOutEnd - audioStart;
