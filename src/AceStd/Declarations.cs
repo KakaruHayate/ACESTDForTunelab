@@ -17,6 +17,8 @@ internal static class Declarations
     public const string ModeHifi = "hifi";
     public const string KeyHifiPeakComp = "hifi_peak_comp";
     public const string KeyHifiAccent = "hifi_accent";
+    // note 级：选择哪个录制音区的样本（类似 MUTA 的 Bank pitch offset）；不改变音符自身音高。
+    public const string KeyBankPitchOffset = "bank_pitch_offset";
 
     // ---- HiFi 自动化轨（id 稳定；显示名按当前语言翻译） ----
     public const string KeyBreathiness = "breathiness";
@@ -29,6 +31,14 @@ internal static class Declarations
         new OrderedMap<PropertyKey, AutomationConfig>();
 
     public static readonly IReadOnlyOrderedMap<PropertyKey, AutomationConfig> HifiAutomations = BuildAutomations();
+
+    public static readonly ObjectConfig NoteConfig = ObjectConfig.Create(new OrderedMap<PropertyKey, IControllerConfig>
+    {
+        {
+            (KeyBankPitchOffset, L.Tr("Bank pitch offset (semitones)", "音区偏移（半音）")),
+            SliderConfig.Integer(0, -24, 24)
+        },
+    });
 
     public static readonly ObjectConfig PartConfigOriginal = BuildPartConfig(false);
     public static readonly ObjectConfig PartConfigHifi = BuildPartConfig(true);

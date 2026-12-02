@@ -98,7 +98,7 @@ public sealed class AceStdEngine : IVoiceSynthesisEngine, IExtensionSettings
     public ObjectConfig GetPartPropertyConfig(IVoiceSynthesisPartPropertyContext context)
         => Declarations.PartConfigFor(Declarations.IsHifi(context));
 
-    public ObjectConfig GetNotePropertyConfig(IVoiceSynthesisNotePropertyContext context) => sEmptyObject;
+    public ObjectConfig GetNotePropertyConfig(IVoiceSynthesisNotePropertyContext context) => Declarations.NoteConfig;
 
     public IReadOnlyMap<int, ObjectConfig> GetPhonemePropertyConfigs(IVoiceSynthesisNotePropertyContext context)
         => sEmptyPhonemeConfigs;

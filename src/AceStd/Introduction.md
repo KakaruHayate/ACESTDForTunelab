@@ -34,6 +34,10 @@ license files under `models/`. The vocoder weights are CC BY-NC-SA 4.0 (non-comm
    tracks appear with it; switching back to Original hides them and restores the original engine.
 7. Pitch drawing/vibrato work as usual in both modes.
 
+   **Bank pitch offset (semitones)**: a note property (-24..+24, default 0). It selects a higher/lower
+   recorded register for the sample while the note keeps its own pitch, changing timbre/formants; works
+   in both synthesis modes.
+
 ### Voice notes
 
 - **小夜 (utai)** — straight long-tone samples, recorded at 9 minor-third pitches (G#3–G#5).

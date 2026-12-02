@@ -43,6 +43,7 @@ internal static class AceRenderer
         public bool IsContinuation;
         public BankEntry? Entry;
         public bool Pinned;
+        public int BankPitchOffset;   // 选样音区偏移（半音），不改变输出音高
         public bool TailInsideNote;   // 段落最后一个音符：release 收在音符内部
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedLeading = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedBody = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
@@ -84,6 +85,7 @@ internal static class AceRenderer
                 PinnedLeading = n.LeadingPhonemes,
                 PinnedBody = n.BodyPhonemes,
                 PinnedBodyOffset = n.BodyOffset,
+                BankPitchOffset = (int)Math.Round(n.Properties.GetDouble(Declarations.KeyBankPitchOffset, 0)),
             };
             plan.PitchSegments.Add(new PitchSegment(plan.Start, plan.End, plan.Pitch));
             plans.Add(plan);
@@ -123,7 +125,7 @@ internal static class AceRenderer
                 continue;
             }
             plan.Syllable = syl;
-            plan.Entry = bank.PickNearest(syl, plan.Pitch);
+            plan.Entry = bank.PickNearest(syl, plan.Pitch + plan.BankPitchOffset);
             if (plan.Entry == null)
             {
                 if (StartsInChunk(plan.Start)) phonemes.Add(plan.Id, EmptySyllable());

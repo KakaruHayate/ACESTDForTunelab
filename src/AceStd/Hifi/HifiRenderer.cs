@@ -31,6 +31,7 @@ internal static class HifiRenderer
         public bool IsContinuation;
         public BankEntry? Entry;
         public bool Pinned;
+        public int BankPitchOffset;
         public bool TailInsideNote;
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedLeading = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
         public IReadOnlyList<VoiceSynthesisPhonemeSnapshot> PinnedBody = Array.Empty<VoiceSynthesisPhonemeSnapshot>();
@@ -77,6 +78,7 @@ internal static class HifiRenderer
                 PinnedLeading = n.LeadingPhonemes,
                 PinnedBody = n.BodyPhonemes,
                 PinnedBodyOffset = n.BodyOffset,
+                BankPitchOffset = (int)Math.Round(n.Properties.GetDouble(Declarations.KeyBankPitchOffset, 0)),
             };
             plan.PitchSegments.Add(new PitchSegment(plan.Start, plan.End, plan.Pitch));
             plans.Add(plan);
@@ -113,7 +115,7 @@ internal static class HifiRenderer
                 continue;
             }
             plan.Syllable = syl;
-            plan.Entry = bank.PickNearest(syl, plan.Pitch);
+            plan.Entry = bank.PickNearest(syl, plan.Pitch + plan.BankPitchOffset);
             if (plan.Entry == null)
             {
                 if (StartsInChunk(plan.Start)) phonemes.Add(plan.Id, EmptySyllable());
